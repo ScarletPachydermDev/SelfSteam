@@ -951,6 +951,10 @@ input[type=file]::file-selector-button {
 }
 .poster-art-noimg span { font-size: 0.95rem; font-weight: 600; color: var(--text-dim); word-break: break-word; }
 .poster-icons { position: absolute; right: 7px; bottom: 7px; display: flex; flex-direction: column; gap: 7px; }
+.poster-kind-icon {
+  width: 33px; height: 33px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+  color: #111;
+}
 .poster-icon-btn {
   width: 33px; height: 33px; flex: 0 0 auto; margin: 0; padding: 0; border-radius: 7px;
   background: rgba(0,0,0,0.55); border: none; display: flex; align-items: center; justify-content: center;
@@ -6710,7 +6714,7 @@ def _resolve_matches(query, resolved, sgdb_q=None):
     return matches or [{"id": None, "name": name}]
 
 
-def _poster_card_html(shortcut, pending_removal_appids):
+def _poster_card_html(shortcut, pending_removal_appids, design="a"):
     appid = shortcut["appid"]
     name = shortcut["name"]
     grid_source = create_webapp.find_grid_image_for_appid(appid) if appid is not None else None
@@ -6840,10 +6844,11 @@ def _poster_card_html(shortcut, pending_removal_appids):
     # like nothing happened until the next actual commit.
     pending_class = " pending-removal" if str(appid) in pending_removal_appids else ""
     return f"""
-<div class="shortcut-poster{pending_class}"{_poster_colour_style(shortcut)}>
+<div class="shortcut-poster{pending_class}"{"" if design == "b" else _poster_colour_style(shortcut)}>
   <div class="poster-frame"></div>
   {art_html}
   <div class="poster-icons">
+    {f'<span class="poster-kind-icon" title="{_KIND_TITLES.get(_shortcut_kind(shortcut), "")}">{_KIND_ICONS[_shortcut_kind(shortcut)]}</span>' if design == "b" and _shortcut_kind(shortcut) else ""}
     <a href="{edit_href}" class="poster-icon-btn" title="Edit">{_EDIT_NAME_ICON_SVG}</a>
     {remove_control}
   </div>
@@ -6876,8 +6881,40 @@ def render_remove_confirm(appid, name, romfile):
 """, page_title=_hostname())
 
 
+def _gallery_heading_html(name, design):
+    kind = {v: k for k, v in _KIND_TITLES.items()}.get(name)
+    if design == "b" and kind:
+        return (f'<h3 class="gallery-category"><span style="border-bottom:3px solid {_KIND_COLOURS[kind]};'
+                f'padding-bottom:0.2rem">{name}</span></h3>')
+    return f'<h3 class="gallery-category">{name}</h3>'
+
+
 # One colour per kind of shortcut, the same as Home's add cards.
 _KIND_COLOURS = {"url": "#e53935", "apps": "#43a047", "retroarch": "#f9b800", "emulators": "#1e88e5"}
+
+
+def _shortcut_kind(shortcut):
+    """url, apps, retroarch or emulators, or None for a shortcut SelfSteam
+    did not make."""
+    if shortcut.get("ra_console"):
+        return "retroarch"
+    if shortcut.get("em_emulator"):
+        return "emulators"
+    if shortcut.get("url"):
+        return "url"
+    if shortcut.get("apps_app_id") or shortcut.get("managed"):
+        return "apps"
+    return None
+
+
+# Design B (try it at /?design=b): black kind icons beside plain posters.
+_KIND_ICONS = {
+    "url": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.8 2.5 15.2 0 18M12 3c-2.5 2.8-2.5 15.2 0 18"/></svg>',
+    "apps": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    "retroarch": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3z"/><path d="M8 11v3M6.5 12.5h3"/></svg>',
+    "emulators": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
+}
+_KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators"}
 
 
 def _poster_colour_style(shortcut):
@@ -6896,7 +6933,7 @@ def _poster_colour_style(shortcut):
     return f' style="--c:{_KIND_COLOURS[kind]}"'
 
 
-def render_gallery():
+def render_gallery(design="a"):
     # No cap on how many render -- explicitly meant to hold however many
     # shortcuts exist (a user can have hundreds), not a paginated/lazy
     # subset. CSS grid + the browser's own image lazy-loading is what
@@ -6910,6 +6947,11 @@ def render_gallery():
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
     # whose kind it cannot know.
     groups = {"Games": [], "Sites": [], "Apps": [], "Others": []}
+    if design == "b":
+        groups = {"RetroArch": [], "Emulators": [], "Sites": [], "Apps": [], "Others": []}
+        for shortcut in shortcuts:
+            groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Others")].append(shortcut)
+        shortcuts = []
     for shortcut in shortcuts:
         if shortcut.get("ra_console") or shortcut.get("em_emulator"):
             groups["Games"].append(shortcut)
@@ -6923,8 +6965,8 @@ def render_gallery():
     # then always starts at the grid's own first column, however many
     # columns the window fits.
     sections_html = "".join(
-        f'<h3 class="gallery-category">{name}</h3>'
-        + "".join(_poster_card_html(s, pending_removal_appids) for s in items)
+        _gallery_heading_html(name, design)
+        + "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
         for name, items in groups.items() if items
     )
     # Nothing at all to list: no title either, just the add card.
@@ -7224,7 +7266,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/":
-            self._send_html(render_gallery())
+            self._send_html(render_gallery((params.get("design") or ["a"])[0]))
             return
 
         if parsed.path == "/custom":
