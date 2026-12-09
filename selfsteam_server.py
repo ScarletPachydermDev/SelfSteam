@@ -6838,7 +6838,6 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
     pending_class = " pending-removal" if str(appid) in pending_removal_appids else ""
     return f"""
 <div class="shortcut-poster{pending_class}">
-  <div class="poster-frame"></div>
   {art_html}
   <div class="poster-icons">
     {f'<span class="poster-kind-icon" title="{_KIND_TITLES.get(_shortcut_kind(shortcut), "")}">{_KIND_ICONS[_shortcut_kind(shortcut)]}</span>' if design == "b" and _shortcut_kind(shortcut) else ""}
