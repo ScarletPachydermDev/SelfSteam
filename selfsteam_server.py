@@ -935,12 +935,6 @@ input[type=file]::file-selector-button {
   position: absolute; left: 0; top: 0; width: 230px; height: 270px;
   background: url(/vendor/poster-frame.webp) no-repeat; background-size: 100% 100%;
 }
-/* A coloured frame: the frame image's own shape, filled with the kind's colour. */
-.shortcut-poster[style*="--c"] .poster-frame {
-  background: var(--c);
-  -webkit-mask: url(/vendor/poster-frame.webp) no-repeat 0 0 / 100% 100%;
-  mask: url(/vendor/poster-frame.webp) no-repeat 0 0 / 100% 100%;
-}
 .poster-art {
   position: absolute; left: 11px; top: 11px; width: 166px; height: 249px; border-radius: 8px;
   object-fit: cover; display: block; background: var(--skeleton);
@@ -1202,10 +1196,9 @@ PAGE_TAIL = """</main>
   var enable = function () { DarkReader.enable({brightness: 100, contrast: 100, sepia: 0}, {
     invert: [], ignoreImageAnalysis: [],
     // The kind colours (add cards, poster frames) stay as they are in dark mode.
-    ignoreInlineStyle: [".add-card-colour", ".shortcut-poster"],
+    ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
-      + " .shortcut-poster[style*='--c'] .poster-frame { background: var(--c) !important; }"
   }); btn.innerHTML = SUN_SVG; };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
@@ -6844,7 +6837,7 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
     # like nothing happened until the next actual commit.
     pending_class = " pending-removal" if str(appid) in pending_removal_appids else ""
     return f"""
-<div class="shortcut-poster{pending_class}"{"" if design == "b" else _poster_colour_style(shortcut)}>
+<div class="shortcut-poster{pending_class}">
   <div class="poster-frame"></div>
   {art_html}
   <div class="poster-icons">
@@ -6915,22 +6908,6 @@ _KIND_ICONS = {
     "emulators": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
 }
 _KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators"}
-
-
-def _poster_colour_style(shortcut):
-    """The poster frame takes the colour of the add card its kind came
-    from; shortcuts SelfSteam did not make keep the plain frame."""
-    if shortcut.get("ra_console"):
-        kind = "retroarch"
-    elif shortcut.get("em_emulator"):
-        kind = "emulators"
-    elif shortcut.get("url"):
-        kind = "url"
-    elif shortcut.get("apps_app_id") or shortcut.get("managed"):
-        kind = "apps"
-    else:
-        return ""
-    return f' style="--c:{_KIND_COLOURS[kind]}"'
 
 
 def render_gallery(design="a"):
