@@ -1195,7 +1195,14 @@ PAGE_TAIL = """</main>
   var MOON_SVG = "<!--MOON_SVG_JS-->";
   var SUN_SVG = "<!--SUN_SVG_JS-->";
   var btn = document.getElementById("selfsteam-dark-toggle");
-  var enable = function () { DarkReader.enable({brightness: 100, contrast: 100, sepia: 0}); btn.innerHTML = SUN_SVG; };
+  var enable = function () { DarkReader.enable({brightness: 100, contrast: 100, sepia: 0}, {
+    invert: [], ignoreImageAnalysis: [],
+    // The kind colours (add cards, poster frames) stay as they are in dark mode.
+    ignoreInlineStyle: [".add-card-colour", ".shortcut-poster"],
+    css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
+      + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
+      + " .shortcut-poster[style*='--c'] .poster-frame { background: var(--c) !important; }"
+  }); btn.innerHTML = SUN_SVG; };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
   btn.addEventListener("click", function () {
