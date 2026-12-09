@@ -935,6 +935,12 @@ input[type=file]::file-selector-button {
   position: absolute; left: 0; top: 0; width: 230px; height: 270px;
   background: url(/vendor/poster-frame.webp) no-repeat; background-size: 100% 100%;
 }
+/* A coloured frame: the frame image's own shape, filled with the kind's colour. */
+.shortcut-poster[style*="--c"] .poster-frame {
+  background: var(--c);
+  -webkit-mask: url(/vendor/poster-frame.webp) no-repeat 0 0 / 100% 100%;
+  mask: url(/vendor/poster-frame.webp) no-repeat 0 0 / 100% 100%;
+}
 .poster-art {
   position: absolute; left: 11px; top: 11px; width: 166px; height: 249px; border-radius: 8px;
   object-fit: cover; display: block; background: var(--skeleton);
@@ -6827,7 +6833,7 @@ def _poster_card_html(shortcut, pending_removal_appids):
     # like nothing happened until the next actual commit.
     pending_class = " pending-removal" if str(appid) in pending_removal_appids else ""
     return f"""
-<div class="shortcut-poster{pending_class}">
+<div class="shortcut-poster{pending_class}"{_poster_colour_style(shortcut)}>
   <div class="poster-frame"></div>
   {art_html}
   <div class="poster-icons">
@@ -6861,6 +6867,26 @@ def render_remove_confirm(appid, name, romfile):
   </form>
 </div>
 """, page_title=_hostname())
+
+
+# One colour per kind of shortcut, the same as Home's add cards.
+_KIND_COLOURS = {"url": "#e53935", "apps": "#43a047", "retroarch": "#f9b800", "emulators": "#1e88e5"}
+
+
+def _poster_colour_style(shortcut):
+    """The poster frame takes the colour of the add card its kind came
+    from; shortcuts SelfSteam did not make keep the plain frame."""
+    if shortcut.get("ra_console"):
+        kind = "retroarch"
+    elif shortcut.get("em_emulator"):
+        kind = "emulators"
+    elif shortcut.get("url"):
+        kind = "url"
+    elif shortcut.get("apps_app_id") or shortcut.get("managed"):
+        kind = "apps"
+    else:
+        return ""
+    return f' style="--c:{_KIND_COLOURS[kind]}"'
 
 
 def render_gallery():
@@ -6901,19 +6927,19 @@ def render_gallery():
 </div>""" if sections_html else ""
     return render(f"""
 <div class="add-card-row add-card-row-4">
-  <a class="add-card add-card-colour" href="/new#tab-url" style="--c:#e53935">
+  <a class="add-card add-card-colour" href="/new#tab-url" style="--c:{_KIND_COLOURS['url']}">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add URL</span>
   </a>
-  <a class="add-card add-card-colour" href="/new#tab-apps" style="--c:#43a047">
+  <a class="add-card add-card-colour" href="/new#tab-apps" style="--c:{_KIND_COLOURS['apps']}">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add app</span>
   </a>
-  <a class="add-card add-card-colour" href="/new#tab-retroarch" style="--c:#f9b800">
+  <a class="add-card add-card-colour" href="/new#tab-retroarch" style="--c:{_KIND_COLOURS['retroarch']}">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add RetroArch game</span>
   </a>
-  <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:#1e88e5">
+  <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:{_KIND_COLOURS['emulators']}">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add emulator game</span>
   </a>
