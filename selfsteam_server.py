@@ -966,6 +966,16 @@ input[type=file]::file-selector-button {
   display: flex; align-items: center; justify-content: center; color: var(--text-dim);
 }
 .add-card-label { font-size: 1.8rem; font-weight: 700; }
+/* Four add cards, one per kind of shortcut, each opening /new on its own
+   tab (the tab bar is hidden there: Home is where the kind is picked).
+   The same card as before, coloured, all four the same width: four in a
+   row where they fit, otherwise 2 x 2, one per row on a phone. */
+.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 380px); justify-content: center; gap: 18px; }
+.add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; }
+.add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
+.add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
+@media (max-width: 1640px) { .add-card-row-4 { grid-template-columns: repeat(2, 380px); } }
+@media (max-width: 860px) { .add-card-row-4 { grid-template-columns: minmax(0, 380px); } }
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
@@ -6282,7 +6292,8 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
 
     left = f"""
 <div class="card">
-  {_tab_bar_html(em_state)}
+  <!-- Tab bar hidden: the kind of shortcut is picked on Home now. -->
+  <div style="display:none">{_tab_bar_html(em_state)}</div>
   <div class="tab-panels">
     <div class="tab-panel tab-panel-url" id="selfsteam-url-tab-panel">
       <form action="/search" method="get" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0">
@@ -6889,10 +6900,22 @@ def render_gallery():
   {sections_html}
 </div>""" if sections_html else ""
     return render(f"""
-<div class="add-card-row">
-  <a class="add-card" href="/new">
+<div class="add-card-row add-card-row-4">
+  <a class="add-card add-card-colour" href="/new#tab-url" style="--c:#e53935">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
-    <span class="add-card-label">Add new shortcut</span>
+    <span class="add-card-label">Add URL</span>
+  </a>
+  <a class="add-card add-card-colour" href="/new#tab-apps" style="--c:#43a047">
+    <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
+    <span class="add-card-label">Add app</span>
+  </a>
+  <a class="add-card add-card-colour" href="/new#tab-retroarch" style="--c:#f9b800">
+    <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
+    <span class="add-card-label">Add RetroArch game</span>
+  </a>
+  <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:#1e88e5">
+    <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
+    <span class="add-card-label">Add emulator game</span>
   </a>
 </div>
 {gallery_html}
