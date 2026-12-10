@@ -7021,7 +7021,7 @@ def render_recomps():
 
 
 def _recomp_browser_html(app, folder):
-    exts = recomps.extensions(app) + [".zip"]
+    exts = list(dict.fromkeys(recomps.extensions(app) + [".zip"]))
     try:
         entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
     except OSError:
@@ -7072,7 +7072,7 @@ def render_recomp_game(app, folder=None, rom=None, error=None):
         start = os.path.dirname(rom)
         parts.append('<h3>Pick another copy</h3>' + _recomp_browser_html(app, start))
     else:
-        parts.append(f'<h3>Pick your copy ({html.escape(", ".join(recomps.extensions(app)))} or .zip)</h3>')
+        parts.append(f'<h3>Pick your copy ({html.escape(", ".join(dict.fromkeys(recomps.extensions(app) + [".zip"])))})</h3>')
         parts.append(_recomp_browser_html(app, folder or _HOME_DIR))
     body = f"""<div class="recomp-page"><p><a href="/recomps">← All recomps</a></p>
 <div class="recomp-detail"><img src="{html.escape(app.get("cover") or "", quote=True)}" alt="">

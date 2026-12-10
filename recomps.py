@@ -163,7 +163,7 @@ def extensions(app):
     out = []
     for fmt in item.get("formats") or []:
         out += ["." + e.lower().lstrip(".") for e in fmt.get("extensions") or []]
-    return out
+    return list(dict.fromkeys(out))
 
 
 def _n64_to_z64(data):
@@ -269,8 +269,12 @@ def install(app, step=lambda _msg: None):
                     if mode & 0o111:
                         os.chmod(os.path.join(files, info.filename), mode & 0o777)
         elif name.endswith(".appimage"):
-            shutil.move(archive, os.path.join(files, asset["name"]))
-            os.chmod(os.path.join(files, asset["name"]), 0o755)
+            # Saved under the name the start command expects: releases
+            # carry a version in the file name, start.program does not.
+            programs = (app.get("launcher") or {}).get("start", {}).get("program") or []
+            saved = next((p for p in programs if p.lower().endswith(".appimage")), asset["name"])
+            shutil.move(archive, os.path.join(files, saved))
+            os.chmod(os.path.join(files, saved), 0o755)
         else:
             with tarfile.open(archive) as t:
                 t.extractall(files, filter="tar")
