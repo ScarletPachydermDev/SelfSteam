@@ -7022,81 +7022,196 @@ def render_recomps():
     return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
 
 
-def _recomp_browser_html(app, folder):
-    exts = list(dict.fromkeys(recomps.extensions(app) + [".zip"]))
+def _recomp_href(app, picked, **extra):
+    qs = [("id", app["id"])] + [(f"inp_{k}", v) for k, v in picked.items() if v]
+    qs += [(k, v) for k, v in extra.items() if v]
+    return "/recomps/game?" + urllib.parse.urlencode(qs)
+
+
+def _recomp_browser_html(app, picked, item, folder):
+    exts, takes_file, takes_folder = recomps.input_kinds(item)
+    pick = item.get("id", "game")
     try:
         entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
     except OSError:
         entries = []
         folder = _HOME_DIR
-    base = f"/recomps/game?id={urllib.parse.quote(app['id'])}"
+
+    def with_pick(path):
+        return _recomp_href(app, {**picked, pick: path})
+
     items = []
+    if takes_folder:
+        items.append(f'<li><a href="{html.escape(with_pick(folder), quote=True)}"><b>✔ Use this folder</b></a></li>')
     parent = os.path.dirname(folder.rstrip("/")) or "/"
     if folder != "/":
-        items.append(f'<li><a href="{base}&dir={urllib.parse.quote(parent)}">.. (up)</a></li>')
+        items.append(f'<li><a href="{html.escape(_recomp_href(app, picked, pick=pick, dir=parent), quote=True)}">.. (up)</a></li>')
     for e in entries:
         if e.name.startswith("."):
             continue
         if e.is_dir():
-            items.append(f'<li><a href="{base}&dir={urllib.parse.quote(e.path)}">📁 {html.escape(e.name)}</a></li>')
-        elif os.path.splitext(e.name)[1].lower() in exts:
-            items.append(f'<li><a href="{base}&rom={urllib.parse.quote(e.path)}">🎮 {html.escape(e.name)}</a></li>')
+            items.append(f'<li><a href="{html.escape(_recomp_href(app, picked, pick=pick, dir=e.path), quote=True)}">📁 {html.escape(e.name)}</a></li>')
+        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts + [".zip"]):
+            items.append(f'<li><a href="{html.escape(with_pick(e.path), quote=True)}">🎮 {html.escape(e.name)}</a></li>')
     places = " ".join(
         f'<a class="recomp-chip" style="display:inline-flex;align-items:center;text-decoration:none" '
-        f'href="{base}&dir={urllib.parse.quote(path)}">{html.escape(label)}</a>'
+        f'href="{html.escape(_recomp_href(app, picked, pick=pick, dir=path), quote=True)}">{html.escape(label)}</a>'
         for label, path in _picker_locations()
     )
     return (f'<div class="recomp-tools">{places}</div><div style="font-size:0.85rem;opacity:0.7">{html.escape(folder)}</div>'
             f'<ul class="recomp-files">{"".join(items) or "<li style=padding:8px>Nothing here</li>"}</ul>')
 
 
-def render_recomp_game(app, folder=None, rom=None, error=None):
+def _recomp_picked(app, params):
+    picked = {}
+    for item in recomps.shown_inputs(app):
+        value = (params.get(f"inp_{item.get('id', 'game')}") or [""])[0]
+        if value:
+            picked[item.get("id", "game")] = value
+    return picked
+
+
+def render_recomp_game(app, params, error=None):
     launcher = app.get("launcher") or {}
-    item = recomps.game_input(app) or {}
     reason = recomps.unsupported_reason(app) if launcher else "No Easy Setup"
+    picked = _recomp_picked(app, params)
     parts = [f'<h2 style="margin-top:0">{html.escape(app.get("name", ""))}</h2>',
              f'<p>{html.escape(app.get("blurb") or "")}</p>',
-             f'<p><b>Needs:</b> {html.escape(app.get("needs") or item.get("label") or "")}</p>']
+             f'<p><b>Needs:</b> {html.escape(app.get("needs") or "")}</p>']
     if app.get("player_note"):
         parts.append(f'<p style="opacity:0.8">{html.escape(app["player_note"])}</p>')
+    if launcher.get("prepare"):
+        parts.append(f'<p style="opacity:0.8">Setup step after download: {html.escape(launcher["prepare"].get("label") or "prepares the game files")}.</p>')
     if error:
         parts.append(f'<div class="recomp-msg bad">{html.escape(error)}</div>')
     if reason:
         parts.append(f'<div class="recomp-msg bad">SelfSteam cannot set this one up yet: {html.escape(reason)}.</div>')
-    elif rom:
-        ok, message = recomps.check_rom(app, recomps.keep_rom(app, rom)) if rom.lower().endswith(".zip") else recomps.check_rom(app, rom)
-        parts.append(f'<p><b>Picked:</b> {html.escape(rom)}</p><div class="recomp-msg {"ok" if ok else "bad"}">{html.escape(message)}</div>')
-        if ok:
-            parts.append(f"""<form method="post" action="/recomps/add">
-<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">
-<input type="hidden" name="rom" value="{html.escape(rom, quote=True)}">
-<button class="recomp-create" type="submit">Create Steam Shortcut</button></form>""")
-        start = os.path.dirname(rom)
-        parts.append('<h3>Pick another copy</h3>' + _recomp_browser_html(app, start))
     else:
-        parts.append(f'<h3>Pick your copy ({html.escape(", ".join(dict.fromkeys(recomps.extensions(app) + [".zip"])))})</h3>')
-        parts.append(_recomp_browser_html(app, folder or _HOME_DIR))
+        items = recomps.shown_inputs(app)
+        pick = (params.get("pick") or [""])[0]
+        all_ok = True
+        rows = []
+        for item in items:
+            iid = item.get("id", "game")
+            label = item.get("label") or iid
+            path = picked.get(iid)
+            optional = " (optional)" if item.get("optional") else ""
+            row = f'<div style="margin:14px 0"><b>{html.escape(label)}</b>{optional}'
+            if path and os.path.exists(path):
+                ok, message = recomps.check_input(app, item, path)
+                all_ok = all_ok and ok
+                without = {k: v for k, v in picked.items() if k != iid}
+                row += (f'<div style="font-size:0.85rem">{html.escape(path)} · '
+                        f'<a href="{html.escape(_recomp_href(app, picked, pick=iid, dir=os.path.dirname(path)), quote=True)}">change</a> · '
+                        f'<a href="{html.escape(_recomp_href(app, without), quote=True)}">clear</a></div>'
+                        f'<div class="recomp-msg {"ok" if ok else "bad"}">{html.escape(message)}</div>')
+            else:
+                if not item.get("optional"):
+                    all_ok = False
+                    pick = pick or iid
+                if pick != iid:
+                    row += f' · <a href="{html.escape(_recomp_href(app, picked, pick=iid), quote=True)}">pick</a>'
+            if pick == iid:
+                exts, _f, takes_folder = recomps.input_kinds(item)
+                kinds = ", ".join(exts + [".zip"]) if exts else "any file"
+                if takes_folder:
+                    kinds += " or a folder"
+                start = (params.get("dir") or [""])[0] or (os.path.dirname(path) if path else "") or next(
+                    (os.path.dirname(p) for p in picked.values() if p), _HOME_DIR)
+                row += f'<div style="font-size:0.85rem;opacity:0.8">{html.escape(item.get("help") or "")} ({html.escape(kinds)})</div>'
+                row += _recomp_browser_html(app, picked, item, start)
+            rows.append(row + "</div>")
+        parts += rows
+        if all_ok:
+            hidden = "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
+                             for k, v in picked.items())
+            parts.append(f"""<form method="post" action="/recomps/add">
+<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}
+<button class="recomp-create" type="submit">Create Steam Shortcut</button></form>""")
     body = f"""<div class="recomp-page"><p><a href="/recomps">← All recomps</a></p>
 <div class="recomp-detail"><img src="{html.escape(app.get("cover") or "", quote=True)}" alt="">
 <div class="recomp-detail-body">{"".join(parts)}</div></div></div>"""
     return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
 
 
-def _add_recomp(app, rom):
-    """Install, check, then queue the shortcut like every other tab."""
-    dest = recomps.install(app, step=lambda m: print(m, flush=True))
-    rom_path = recomps.keep_rom(app, rom)
-    ok, message = recomps.check_rom(app, rom_path)
-    if not ok:
-        raise RuntimeError(message)
-    target, start_dir, launch_options = recomps.shortcut_parts(app, dest, rom_path)
-    name = app.get("name") or app["id"]
-    art = {"grid_vertical": app.get("cover"), "grid_horizontal": app.get("grid"),
-           "hero": app.get("hero"), "logo": app.get("logo"), "icon": app.get("icon")}
-    selections = {k: {"url": v} for k, v in art.items() if v}
-    asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
-    compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
-    pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
+# One setup job per recomp id: download, setup step, queue the shortcut.
+_recomp_jobs = {}
+_recomp_jobs_lock = threading.Lock()
+
+
+def _recomp_job(app_id):
+    with _recomp_jobs_lock:
+        return dict(_recomp_jobs.get(app_id) or {})
+
+
+def _recomp_job_update(app_id, **fields):
+    with _recomp_jobs_lock:
+        job = _recomp_jobs.setdefault(app_id, {"lines": []})
+        line = fields.pop("line", None)
+        if line is not None:
+            job["lines"] = (job["lines"] + [line])[-30:]
+        job.update(fields)
+
+
+def _start_recomp_job(app, picked):
+    app_id = app["id"]
+    with _recomp_jobs_lock:
+        if (_recomp_jobs.get(app_id) or {}).get("running"):
+            return
+        _recomp_jobs[app_id] = {"running": True, "done": False, "error": None, "step": "Starting", "lines": []}
+
+    def run():
+        try:
+            dest = recomps.install(app, step=lambda m: _recomp_job_update(app_id, step=m))
+            items = {i.get("id", "game"): i for i in recomps.shown_inputs(app)}
+            kept = {}
+            for iid, path in picked.items():
+                item = items[iid]
+                ok, message = recomps.check_input(app, item, path)
+                if not ok:
+                    raise RuntimeError(f"{item.get('label') or iid}: {message}")
+                kept[iid] = recomps.keep_input(app, item, path)
+            if (app.get("launcher") or {}).get("prepare"):
+                _recomp_job_update(app_id, step=app["launcher"]["prepare"].get("label") or "Setting up the game")
+                recomps.prepare(app, dest, kept, on_line=lambda l: _recomp_job_update(app_id, line=l))
+            _recomp_job_update(app_id, step="Adding the shortcut")
+            target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept)
+            name = app.get("name") or app_id
+            art = {"grid_vertical": app.get("cover"), "grid_horizontal": app.get("grid"),
+                   "hero": app.get("hero"), "logo": app.get("logo"), "icon": app.get("icon")}
+            selections = {k: {"url": v} for k, v in art.items() if v}
+            asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
+            compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
+            pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
+            _recomp_job_update(app_id, running=False, done=True, step="Done")
+        except Exception as e:  # noqa: BLE001 -- shown on the progress page
+            _recomp_job_update(app_id, running=False, done=True, error=str(e))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
+def render_recomp_progress(app):
+    back = html.escape(f"/recomps/game?id={urllib.parse.quote(app['id'])}", quote=True)
+    body = f"""<div class="recomp-page"><h2>{html.escape(app.get("name", ""))}</h2>
+<div class="recomp-msg ok" id="recomp-step">Starting…</div>
+<pre id="recomp-lines" style="white-space:pre-wrap;font-size:0.8rem;opacity:0.8;max-height:50vh;overflow:auto"></pre>
+<p><a href="{back}" id="recomp-back" style="display:none">← Back to the game</a></p></div>
+<script>
+(function(){{
+  function poll(){{
+    fetch("/recomps/status?id={urllib.parse.quote(app['id'])}").then(function(r){{ return r.json(); }}).then(function(j){{
+      var step = document.getElementById("recomp-step");
+      document.getElementById("recomp-lines").textContent = (j.lines || []).join("\\n");
+      if (j.error) {{ step.className = "recomp-msg bad"; step.textContent = j.error; document.getElementById("recomp-back").style.display = ""; return; }}
+      if (j.done) {{ location.href = "/"; return; }}
+      step.textContent = j.step || "Working…";
+      setTimeout(poll, 1000);
+    }}).catch(function(){{ setTimeout(poll, 2000); }});
+  }}
+  poll();
+}})();
+</script>"""
+    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
 
 
 def render_gallery(design="a"):
@@ -7448,9 +7563,19 @@ class Handler(BaseHTTPRequestHandler):
             if not app:
                 self._send_html(render("<p>Not found</p>"), status=404)
                 return
-            self._send_html(render_recomp_game(
-                app, (params.get("dir") or [None])[0], (params.get("rom") or [None])[0],
-            ))
+            self._send_html(render_recomp_game(app, params))
+            return
+
+        if parsed.path == "/recomps/progress":
+            app = recomps.find((params.get("id") or [""])[0])
+            if not app:
+                self._send_html(render("<p>Not found</p>"), status=404)
+                return
+            self._send_html(render_recomp_progress(app))
+            return
+
+        if parsed.path == "/recomps/status":
+            self._send_json(_recomp_job((params.get("id") or [""])[0]))
             return
 
         if parsed.path == "/custom":
@@ -7882,15 +8007,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._redirect("/login")
                 return
             app = recomps.find((params.get("id") or [""])[0])
-            rom = (params.get("rom") or [""])[0]
-            if not app or not rom or not os.path.isfile(rom):
+            if not app:
                 self._send_html(render("<p>Not found</p>"), status=404)
                 return
-            try:
-                _add_recomp(app, rom)
-                self._redirect("/")
-            except Exception as e:  # noqa: BLE001 -- surfaced to the user
-                self._send_html(render_recomp_game(app, rom=None, folder=os.path.dirname(rom), error=str(e)))
+            picked = _recomp_picked(app, params)
+            missing = [i.get("label") or i.get("id") for i in recomps.shown_inputs(app)
+                       if not i.get("optional") and not os.path.exists(picked.get(i.get("id", "game"), ""))]
+            if missing:
+                self._send_html(render_recomp_game(app, params, error=f"Still to pick: {', '.join(missing)}"))
+                return
+            _start_recomp_job(app, picked)
+            self._redirect(f"/recomps/progress?id={urllib.parse.quote(app['id'])}")
             return
 
         if parsed.path == "/login":

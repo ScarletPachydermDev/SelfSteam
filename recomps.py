@@ -7,10 +7,11 @@ for the ones with Easy Setup, the recomp's own recomplauncher.json under
 (inputs), how to check it (check, dumps) and how to start it (start).
 SelfSteam reads that data; it uses none of RecompLauncher's code.
 
-Covers recomps with no prepare step: Linux builds run natively,
-Windows-only builds through Proton (Steam's own, set per shortcut).
+Linux builds run natively, Windows-only builds through Proton (Steam's
+own, set per shortcut). A prepare step runs only for Linux builds so far.
 """
 import fnmatch
+import subprocess
 import json
 import os
 import shutil
@@ -21,6 +22,8 @@ import time
 import urllib.request
 import zipfile
 import zlib
+
+import host_exec
 
 CATALOG_URL = "https://recomplauncher.com/pc-catalog.json"
 CATALOG_MAX_AGE = 3600
@@ -123,22 +126,33 @@ def platform(app):
     return None
 
 
+_INPUT_ROLES = ("game", "disc", "dlc", "update", "other")
+
+
+def inputs(app):
+    return (app.get("launcher") or {}).get("inputs") or []
+
+
 def unsupported_reason(app):
     launcher = app.get("launcher") or {}
     if platform(app) is None:
         return "No Linux or Windows build"
-    if launcher.get("prepare"):
-        return "Needs a setup step"
-    inputs = launcher.get("inputs") or []
-    if not inputs:
+    if launcher.get("prepare") and platform(app) != "linux":
+        return "Needs a setup step on Windows"
+    items = inputs(app)
+    if not items:
         return "No game copy described"
-    for item in inputs:
-        if item.get("optional"):
-            continue
-        if item.get("role", "game") not in ("game", "disc"):
+    for item in items:
+        if item.get("shared"):
+            if item.get("optional"):
+                continue
+            return "Needs shared keys or runtimes"
+        if item.get("role", "game") not in _INPUT_ROLES:
+            if item.get("optional"):
+                continue
             return "Needs extra files"
-        if not any(f.get("type") == "file" for f in item.get("formats") or []):
-            return "Needs a game folder"
+        if item.get("extract") or item.get("into") or item.get("contains"):
+            return "Needs files taken out of the disc"
     if not (launcher.get("start") or {}).get("program"):
         return "No start command"
     return None
@@ -162,20 +176,22 @@ def easy_setup_games():
     return games
 
 
-def game_input(app):
-    """The one required input step 1 supports."""
-    for item in (app.get("launcher") or {}).get("inputs") or []:
-        if not item.get("optional"):
-            return item
-    return None
+def shown_inputs(app):
+    """The inputs the page asks for, required ones first."""
+    items = [i for i in inputs(app) if not i.get("shared") and i.get("role", "game") in _INPUT_ROLES]
+    return sorted(items, key=lambda i: bool(i.get("optional")))
 
 
-def extensions(app):
-    item = game_input(app) or {}
-    out = []
-    for fmt in item.get("formats") or []:
-        out += ["." + e.lower().lstrip(".") for e in fmt.get("extensions") or []]
-    return list(dict.fromkeys(out))
+def input_kinds(item):
+    """(file extensions, takes a file, takes a folder)."""
+    exts, takes_file, takes_folder = [], False, False
+    for fmt in item.get("formats") or [{"type": "file"}]:
+        if fmt.get("type") == "folder":
+            takes_folder = True
+        else:
+            takes_file = True
+            exts += ["." + e.lower().lstrip(".") for e in fmt.get("extensions") or []]
+    return list(dict.fromkeys(exts)), takes_file, takes_folder
 
 
 def _n64_to_z64(data):
@@ -193,14 +209,20 @@ def _n64_to_z64(data):
     return data
 
 
-def check_rom(app, path):
-    """(ok, message). A copy matching a listed dump is verified. Without
-    a dump match, a Nintendo 64 header's game code is checked against
-    the recomp's ids. Other checks are not known to SelfSteam yet, so
-    such a copy passes with a warning."""
-    item = game_input(app) or {}
-    exts = extensions(app)
-    if exts and os.path.splitext(path)[1].lower() not in exts:
+def check_input(app, item, path):
+    """(ok, message) for a picked file or folder. A copy matching a
+    listed dump is verified. Without a dump match, a Nintendo 64
+    header's game code is checked against the recomp's ids. Other checks
+    are not known to SelfSteam yet, so such a copy passes with a note."""
+    exts, takes_file, takes_folder = input_kinds(item)
+    if os.path.isdir(path):
+        if not takes_folder:
+            return False, "Expects a file, not a folder"
+        return True, "Folder picked"
+    if not takes_file:
+        return False, "Expects a folder"
+    ext = os.path.splitext(path)[1].lower()
+    if exts and ext not in exts and ext != ".zip":
         return False, f"Wrong file type: expects {', '.join(exts)}"
     size = os.path.getsize(path)
     dumps = item.get("dumps") or []
@@ -215,7 +237,7 @@ def check_rom(app, path):
                 return True, f"Verified: {d.get('name', 'known dump')}"
     check = item.get("check") or {}
     ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
-    if ids and app.get("origin") == "n64":
+    if ids and app.get("origin") == "n64" and ext != ".zip":
         with open(path, "rb") as f:
             header = _n64_to_z64(f.read(0x40))
         code = header[0x3B:0x3F].decode("ascii", "replace")
@@ -225,7 +247,7 @@ def check_rom(app, path):
     if dumps:
         names = ", ".join(d.get("name", "?") for d in dumps)
         return True, f"Not the copy this recomp lists ({names}): it may refuse to start"
-    return True, "Could not be checked"
+    return True, "Picked (SelfSteam cannot check this kind of copy yet)"
 
 
 def install_dir(app):
@@ -312,19 +334,19 @@ def install(app, step=lambda _msg: None):
     return dest
 
 
-def keep_rom(app, path):
-    """A zipped copy is unpacked into the recomp's own rom folder, since
-    the recomp opens the ROM itself. An unzipped one stays where it is."""
-    if not path.lower().endswith(".zip"):
+def keep_input(app, item, path):
+    """A zipped copy the recomp cannot read itself is unpacked into the
+    recomp's own folder. Anything else stays where it is."""
+    exts, _f, _d = input_kinds(item)
+    if not path.lower().endswith(".zip") or ".zip" in exts:
         return path
-    exts = extensions(app)
     with zipfile.ZipFile(path) as z:
         names = [n for n in z.namelist() if not n.endswith("/")]
         wanted = [n for n in names if os.path.splitext(n)[1].lower() in exts] or names
         if not wanted:
             raise RuntimeError(f"{os.path.basename(path)} is empty")
         member = max(wanted, key=lambda n: z.getinfo(n).file_size)
-        out_dir = os.path.join(install_dir(app), "rom")
+        out_dir = os.path.join(install_dir(app), "rom", item.get("id", "game"))
         os.makedirs(out_dir, exist_ok=True)
         out = os.path.join(out_dir, os.path.basename(member))
         with z.open(member) as src, open(out, "wb") as dst:
@@ -344,37 +366,80 @@ def _quote(arg):
     return '"' + arg.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def shortcut_parts(app, dest, rom):
-    """(target, start_dir, launch_options) from the recomp's start block."""
-    launcher = app["launcher"]
-    start = launcher["start"]
-    item = game_input(app) or {}
+def _values(app, dest, picked):
     home = os.path.expanduser("~")
     values = {
         "install": dest, "data": os.path.join(dest, "recompdata"), "home": home,
         "documents": os.path.join(home, "Documents"),
         "local": os.path.join(home, ".local", "share"), "appdata": os.path.join(home, ".local", "share"),
-        "config": os.path.join(home, ".config"), f"input:{item.get('id', 'game')}": rom,
+        "config": os.path.join(home, ".config"),
     }
-    program = None
-    for candidate in start["program"]:
+    for input_id, path in picked.items():
+        values[f"input:{input_id}"] = path
+    return values
+
+
+def _program(app, dest, programs, values):
+    want_exe = platform(app) == "windows"
+    for candidate in programs:
         for base in (dest, os.path.join(dest, "usr", "bin")):
             path = os.path.join(base, _fill(candidate, values))
-            if os.path.isfile(path) and path.lower().endswith(".exe") == (platform(app) == "windows"):
-                program = path
-                break
-        if program:
-            break
-    if not program:
-        raise RuntimeError(f"{app.get('name')}: none of {start['program']} found in the release")
-    if platform(app) == "linux":
-        os.chmod(program, os.stat(program).st_mode | 0o111)
-    args = []
-    for arg in start.get("args") or []:
+            if os.path.isfile(path) and path.lower().endswith(".exe") == want_exe:
+                if not want_exe:
+                    os.chmod(path, os.stat(path).st_mode | 0o111)
+                return path
+    raise RuntimeError(f"{app.get('name')}: none of {programs} found in the release")
+
+
+def _args(raw_args, values):
+    out = []
+    for arg in raw_args or []:
         filled = _fill(arg, values)
         if "{input:" in filled:
             continue  # an input that was not given: the argument is dropped whole
-        args.append(_quote(filled))
+        out.append(filled)
+    return out
+
+
+def prepare(app, dest, picked, on_line=lambda _l: None):
+    """Run the recomp's own prepare step on the host, with no window,
+    and wait for it. Its output lines go to on_line. Fails on a non-zero
+    exit, or when a file listed under done is missing afterwards."""
+    step = (app.get("launcher") or {}).get("prepare")
+    if not step:
+        return
+    values = _values(app, dest, picked)
+    program = _program(app, dest, step["program"], values)
+    args = _args(step.get("args"), values)
+    for option in step.get("options") or []:
+        if option.get("required") and option.get("os") in (None, "linux", ["linux"]):
+            args += _args(option.get("args"), values)
+    env = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
+    env.update({k: _fill(str(v), values) for k, v in (step.get("env") or {}).items()})
+    # Through the host, not this sandbox: AppImages need the host's FUSE
+    # and the recomp was built against the host's libraries.
+    argv = host_exec.wrap_with_env(["env", "-C", dest, program, *args], env)
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL, text=True, errors="replace", cwd=dest,
+                            env={**os.environ, **env})
+    for line in proc.stdout:
+        line = line.rstrip()
+        if line:
+            on_line(line)
+    code = proc.wait()
+    if code != 0:
+        raise RuntimeError(f"Setup step failed (exit code {code})")
+    missing = [p for p in (_fill(d, values) for d in step.get("done") or []) if not os.path.exists(p)]
+    if missing:
+        raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
+
+
+def shortcut_parts(app, dest, picked):
+    """(target, start_dir, launch_options) from the recomp's start block."""
+    start = app["launcher"]["start"]
+    values = _values(app, dest, picked)
+    program = _program(app, dest, start["program"], values)
+    args = [_quote(a) for a in _args(start.get("args"), values)]
     env = [f"{k}={_quote(_fill(str(v), values))}" for k, v in (start.get("env") or {}).items()]
     launch_options = " ".join(args)
     if env:
