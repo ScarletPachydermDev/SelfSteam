@@ -980,18 +980,23 @@ input[type=file]::file-selector-button {
   display: flex; align-items: center; justify-content: center; color: var(--text-dim);
 }
 .add-card-label { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-/* Four add cards, one per kind of shortcut, each opening /new on its own
+/* The add cards, one per kind of shortcut, each opening /new on its own
    tab (the tab bar is hidden there: Home is where the kind is picked).
-   The same card as before, coloured, all four the same width: four in a
-   row where they fit, otherwise 2 x 2, one per row on a phone. */
-.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 380px); justify-content: center; gap: 18px; }
-/* A fifth card (mockup) centres on its own row. */
-.add-card-row-4 > .add-card:nth-child(5):last-child { grid-column: 1 / -1; justify-self: center; width: 380px; }
-.add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; }
+   The same card as before, coloured, all the same width, all in one row
+   down to a Steam Deck's 1280px: below about 1700px the tile and label
+   shrink to fit. Narrower than a Deck, they wrap. */
+.add-card-row-4 { display: grid; grid-template-columns: repeat(5, minmax(0, 340px)); justify-content: center; gap: 14px; padding: 0 16px; }
+.add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; min-width: 0; }
 .add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
 .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
-@media (max-width: 1640px) { .add-card-row-4 { grid-template-columns: repeat(2, 380px); } }
-@media (max-width: 860px) { .add-card-row-4 { grid-template-columns: minmax(0, 380px); } }
+@media (max-width: 1700px) {
+  .add-card-row-4 .add-card-colour { gap: 0.8rem; padding: 10px 0.8rem 10px 10px; }
+  .add-card-row-4 .add-card-tile { width: 99px; height: 149px; }
+  .add-card-row-4 .add-card-label { font-size: 1.25rem; }
+}
+@media (max-width: 1260px) { .add-card-row-4 { grid-template-columns: repeat(3, minmax(0, 300px)); } }
+@media (max-width: 760px) { .add-card-row-4 { grid-template-columns: repeat(2, minmax(0, 300px)); } }
+@media (max-width: 480px) { .add-card-row-4 { grid-template-columns: minmax(0, 300px); } }
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
@@ -6992,7 +6997,7 @@ def render_gallery(design="a"):
   </a>
   <a class="add-card add-card-colour" href="#" title="Mockup: not built yet" style="--c:#7e57c2">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
-    <span class="add-card-label">Add recomp/decomp</span>
+    <span class="add-card-label">Add recomp/<wbr>decomp</span>
   </a>
 </div>
 {gallery_html}
