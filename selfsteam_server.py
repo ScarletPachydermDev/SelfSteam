@@ -973,14 +973,17 @@ input[type=file]::file-selector-button {
 .add-card-label { font-size: 1.8rem; font-weight: 700; }
 /* Four add cards, one per kind of shortcut, each opening /new on its own
    tab (the tab bar is hidden there: Home is where the kind is picked).
-   The same card as before, coloured, all four the same width: four in a
-   row where they fit, otherwise 2 x 2, one per row on a phone. */
-.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 380px); justify-content: center; gap: 18px; }
-.add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; }
+   Poster-sized and coloured, the "+" in the middle and the label below it. */
+.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 166px); justify-content: center; gap: 18px; }
+.add-card-row-4 .add-card-colour {
+  width: 166px; height: 249px; box-sizing: border-box; padding: 0; gap: 0.6rem;
+  flex-direction: column; justify-content: center; text-align: center;
+  background: var(--c); color: #fff; border-radius: 8px;
+}
 .add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
-.add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
-@media (max-width: 1640px) { .add-card-row-4 { grid-template-columns: repeat(2, 380px); } }
-@media (max-width: 860px) { .add-card-row-4 { grid-template-columns: minmax(0, 380px); } }
+.add-card-row-4 .add-card-colour .add-card-tile { width: auto; height: auto; background: none; color: #fff; }
+.add-card-row-4 .add-card-colour .add-card-label { font-size: 1.15rem; line-height: 1.2; padding: 0 0.8rem; }
+@media (max-width: 760px) { .add-card-row-4 { grid-template-columns: repeat(2, 166px); } }
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
@@ -1199,7 +1202,7 @@ PAGE_TAIL = """</main>
     // The kind colours (add cards, poster frames) stay as they are in dark mode.
     ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
-      + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
+      + " .add-card-colour .add-card-tile { background: none !important; color: #fff !important; }"
   }); btn.innerHTML = SUN_SVG; };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
@@ -6874,12 +6877,22 @@ def render_remove_confirm(appid, name, romfile):
 """, page_title=_hostname())
 
 
-def _gallery_heading_html(name, design):
+def _gallery_heading_html(name, design="a"):
+    """Group heading underlined in its kind's colour: Games mixes
+    RetroArch and emulator games, so its line is half yellow, half blue;
+    shortcuts added in Steam itself get purple."""
     kind = {v: k for k, v in _KIND_TITLES.items()}.get(name)
-    if design == "b" and kind:
-        return (f'<h3 class="gallery-category"><span style="border-bottom:3px solid {_KIND_COLOURS[kind]};'
-                f'padding-bottom:0.2rem">{name}</span></h3>')
-    return f'<h3 class="gallery-category">{name}</h3>'
+    if name == "Games":
+        line = (f"linear-gradient(to right, {_KIND_COLOURS['retroarch']} 50%, "
+                f"{_KIND_COLOURS['emulators']} 50%)")
+    elif name == "Manually added":
+        line = "linear-gradient(#8e24aa, #8e24aa)"
+    elif kind:
+        line = f"linear-gradient({_KIND_COLOURS[kind]}, {_KIND_COLOURS[kind]})"
+    else:
+        return f'<h3 class="gallery-category">{name}</h3>'
+    return (f'<h3 class="gallery-category"><span style="display:inline-block;padding-bottom:0.25rem;'
+            f'background:{line} no-repeat left bottom / 100% 3px">{name}</span></h3>')
 
 
 # One colour per kind of shortcut, the same as Home's add cards.
@@ -6923,11 +6936,11 @@ def render_gallery(design="a"):
     # _poster_card_html's Edit link already branches on -- in this order.
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
     # whose kind it cannot know.
-    groups = {"Games": [], "Sites": [], "Apps": [], "Others": []}
+    groups = {"Games": [], "Sites": [], "Apps": [], "Manually added": []}
     if design == "b":
-        groups = {"RetroArch": [], "Emulators": [], "Sites": [], "Apps": [], "Others": []}
+        groups = {"RetroArch": [], "Emulators": [], "Sites": [], "Apps": [], "Manually added": []}
         for shortcut in shortcuts:
-            groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Others")].append(shortcut)
+            groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Manually added")].append(shortcut)
         shortcuts = []
     for shortcut in shortcuts:
         if shortcut.get("ra_console") or shortcut.get("em_emulator"):
@@ -6937,7 +6950,7 @@ def render_gallery(design="a"):
         elif shortcut.get("managed") or shortcut.get("apps_app_id"):
             groups["Apps"].append(shortcut)
         else:
-            groups["Others"].append(shortcut)
+            groups["Manually added"].append(shortcut)
     # One grid for every group, headings spanning a whole row: a heading
     # then always starts at the grid's own first column, however many
     # columns the window fits.
