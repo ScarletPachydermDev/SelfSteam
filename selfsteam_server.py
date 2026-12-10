@@ -985,6 +985,8 @@ input[type=file]::file-selector-button {
    The same card as before, coloured, all four the same width: four in a
    row where they fit, otherwise 2 x 2, one per row on a phone. */
 .add-card-row-4 { display: grid; grid-template-columns: repeat(4, 380px); justify-content: center; gap: 18px; }
+/* A fifth card (mockup) centres on its own row. */
+.add-card-row-4 > .add-card:nth-child(5):last-child { grid-column: 1 / -1; justify-self: center; width: 380px; }
 .add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; }
 .add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
 .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
@@ -6987,6 +6989,10 @@ def render_gallery(design="a"):
   <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:{_KIND_COLOURS['emulators']}">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add emulator game</span>
+  </a>
+  <a class="add-card add-card-colour" href="#" title="Mockup: not built yet" style="--c:#7e57c2">
+    <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
+    <span class="add-card-label">Add recomp/decomp</span>
   </a>
 </div>
 {gallery_html}
