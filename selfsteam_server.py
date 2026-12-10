@@ -1217,6 +1217,7 @@ PAGE_TAIL = """</main>
     ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
+      + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
   }); btn.innerHTML = SUN_SVG; };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
@@ -7030,12 +7031,24 @@ _RD_CONSOLE_ICONS = {
     # Symbol only (cut from the same set's full logos), and PC's own.
     "gc": "gamecube-iso", "switch": "switch-iso", "x360": "x360-iso", "xbox": "xbox-iso",
     "mobile": "android-iso", "pc": "pc",
+    # White monochrome logos (mono-*): shown black in light mode.
+    "ps3": "mono-ps3", "ps4": "mono-ps4", "ps5": "mono-ps5", "wii": "mono-wii",
+    "wiiu": "mono-wiiu", "vita": "mono-vita", "arcade": "mono-arcade",
 }
 
 
 def _rd_icon(origin):
     slug = _RD_CONSOLE_ICONS.get(origin)
     return f"/vendor/console-icons/{slug}.png" if slug else ""
+
+
+def _rd_icon_img(origin):
+    icon = _rd_icon(origin)
+    if not icon:
+        return '<span class="apps-card-icon" style="background:transparent"></span>'
+    slug = _RD_CONSOLE_ICONS[origin]
+    cls = " rd-mono" if slug.startswith("mono-") else " rd-fill" if slug == "pc" else ""
+    return f'<img class="apps-card-icon{cls}" src="{icon}" alt="" loading="lazy">'
 
 
 def _rd_state(params):
@@ -7079,8 +7092,7 @@ def _rd_console_html(state, games):
     rows = []
     counts.pop("other", None)
     for origin, n in sorted(counts.items(), key=lambda kv: recomps.CONSOLE_NAMES.get(kv[0], kv[0]).lower()):
-        icon = _rd_icon(origin)
-        img = f'<img class="apps-card-icon" src="{icon}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon" style="background:transparent"></span>'
+        img = _rd_icon_img(origin)
         href = _rd_url({"rd_console": origin})
         rows.append(f"""
       <a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" style="text-decoration:none;color:inherit">
@@ -7092,8 +7104,7 @@ def _rd_console_html(state, games):
       </a>""")
     current = state.get("rd_console")
     if current:
-        icon = _rd_icon(current)
-        trigger = ((f'<img class="apps-card-icon" src="{icon}" alt="">' if icon else "")
+        trigger = ((_rd_icon_img(current) if _rd_icon(current) else "")
                    + f'<span class="console-picker-name">{html.escape(recomps.CONSOLE_NAMES.get(current, current))}</span>')
     else:
         trigger = '<span class="console-picker-placeholder">Pick your console</span>'
@@ -7341,6 +7352,11 @@ def render_rnd(params):
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
 .rd-status { margin-left:auto; padding-left:12px; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.8rem; opacity:0.85; }
 #rd-console-picker .apps-card-icon { object-fit: contain; }
+/* Wordmark logos need more width than a square; white ones are shown
+   black on the light page (Dark Reader's own css below undoes it). */
+#rd-console-picker .apps-card-icon.rd-mono { width: 64px; filter: invert(1); background: transparent; }
+/* PC's icon is its own square tile: fill the whole box. */
+#rd-console-picker .apps-card-icon.rd-fill { object-fit: cover; }
 .rd-expected { font-size:0.85rem; padding:6px 10px; border-radius:8px; background:rgba(126,87,194,0.12); border-left:3px solid #7e57c2; margin:4px 0; }
 .rd-place { padding:2px 10px; border-radius:999px; background:rgba(126,87,194,0.15); text-decoration:none; color:inherit; font-size:0.8rem; font-weight:700; }
 </style>"""

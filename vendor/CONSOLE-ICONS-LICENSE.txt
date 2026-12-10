@@ -25,3 +25,18 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------------
+
+The monochrome icons under vendor/console-icons/mono-*.png (PlayStation
+3, 4 and 5, Wii, Wii U, PS Vita, Arcade) are from:
+
+  Monochrome Gaming Logos, by HVR88 and contributors
+  https://github.com/HVR88/Monochrome-Gaming-Logos
+  (taken from the selection at https://github.com/GamerBhoy/console-logos)
+
+Its author allows free use in projects with a note and a link back to
+the repository, which this is. Logos are trademarks of their owners and
+are used here only to identify each platform.
+
+vendor/console-icons/pc.png was supplied by the SelfSteam author.
