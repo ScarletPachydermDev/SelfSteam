@@ -973,17 +973,14 @@ input[type=file]::file-selector-button {
 .add-card-label { font-size: 1.8rem; font-weight: 700; }
 /* Four add cards, one per kind of shortcut, each opening /new on its own
    tab (the tab bar is hidden there: Home is where the kind is picked).
-   Poster-sized and coloured, the "+" in the middle and the label below it. */
-.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 166px); justify-content: center; gap: 18px; }
-.add-card-row-4 .add-card-colour {
-  width: 166px; height: 249px; box-sizing: border-box; padding: 0; gap: 0.6rem;
-  flex-direction: column; justify-content: center; text-align: center;
-  background: var(--c); color: #fff; border-radius: 8px;
-}
+   The same card as before, coloured, all four the same width: four in a
+   row where they fit, otherwise 2 x 2, one per row on a phone. */
+.add-card-row-4 { display: grid; grid-template-columns: repeat(4, 380px); justify-content: center; gap: 18px; }
+.add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; }
 .add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
-.add-card-row-4 .add-card-colour .add-card-tile { width: auto; height: auto; background: none; color: #fff; }
-.add-card-row-4 .add-card-colour .add-card-label { font-size: 1.15rem; line-height: 1.2; padding: 0 0.8rem; }
-@media (max-width: 760px) { .add-card-row-4 { grid-template-columns: repeat(2, 166px); } }
+.add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
+@media (max-width: 1640px) { .add-card-row-4 { grid-template-columns: repeat(2, 380px); } }
+@media (max-width: 860px) { .add-card-row-4 { grid-template-columns: minmax(0, 380px); } }
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
@@ -1202,7 +1199,7 @@ PAGE_TAIL = """</main>
     // The kind colours (add cards, poster frames) stay as they are in dark mode.
     ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
-      + " .add-card-colour .add-card-tile { background: none !important; color: #fff !important; }"
+      + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
   }); btn.innerHTML = SUN_SVG; };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
