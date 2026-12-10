@@ -7017,103 +7017,38 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-def render_recomps():
-    try:
-        games = recomps.easy_setup_games()
-    except Exception as e:  # noqa: BLE001 -- shown, the page still loads
-        return render(f'<div class="recomp-page"><p class="recomp-msg bad">Could not load the recomp list: {html.escape(str(e))}</p></div>',
-                      page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
-    counts = {}
-    for g in games:
-        counts[g["origin"]] = counts.get(g["origin"], 0) + 1
-    chips = '<button type="button" class="recomp-chip on" data-origin="">All</button>' + "".join(
-        f'<button type="button" class="recomp-chip" data-origin="{html.escape(o)}">'
-        f'{html.escape(recomps.CONSOLE_NAMES.get(o, o.upper()))} {n}</button>'
-        for o, n in sorted(counts.items(), key=lambda kv: -kv[1])
-    )
-    reports = recomps.scores()
-    # Ones SelfSteam can set up first, then the rest greyed with why not.
-    games.sort(key=lambda g: g["reason"] is not None)
-    cards = "".join(
-        f'<a class="recomp-card{" off" if g["reason"] else ""}" href="/recomps/game?id={urllib.parse.quote(g["id"])}" '
-        f'data-origin="{html.escape(g["origin"])}" data-search="{html.escape((g["name"] + " " + g["game"]).lower(), quote=True)}">'
-        f'<img loading="lazy" src="{html.escape(g["cover"], quote=True)}" alt="">'
-        f'<div class="recomp-name">{html.escape(g["name"])}</div>'
-        f'<div class="recomp-note">{_score_badge(reports.get(g["id"]))}</div>'
-        f'<div class="recomp-note">{html.escape(recomps.CONSOLE_NAMES.get(g["origin"], g["origin"]))}'
-        f'{" · " + html.escape(g["reason"]) if g["reason"] else ""}</div></a>'
-        for g in games
-    )
-    script = """<script>
-(function(){
-  var origin = "", q = document.querySelector(".recomp-search");
-  function apply(){
-    var t = q.value.trim().toLowerCase();
-    document.querySelectorAll(".recomp-card").forEach(function(c){
-      var show = (!origin || c.dataset.origin === origin) && (!t || c.dataset.search.indexOf(t) >= 0);
-      c.style.display = show ? "" : "none";
-    });
-  }
-  q.addEventListener("input", apply);
-  document.querySelectorAll(".recomp-chip").forEach(function(b){
-    b.addEventListener("click", function(){
-      origin = b.dataset.origin;
-      document.querySelectorAll(".recomp-chip").forEach(function(x){ x.classList.toggle("on", x === b); });
-      apply();
-    });
-  });
-})();
-</script>"""
-    body = f"""<div class="recomp-page">
-<div class="recomp-tools"><input class="recomp-search" type="search" placeholder="Search {len(games)} recomps and decomps" autofocus></div>
-<div class="recomp-tools">{chips}</div>
-<div class="recomp-grid">{cards}</div>
-<p style="opacity:0.7;font-size:0.85rem;margin-top:24px">List from the RecompLauncher catalog, refreshed hourly.</p>
-</div>{script}"""
-    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"]
+
+# RecompLauncher console ids to SelfSteam's console icons (same icon set
+# as the RetroArch tab). Consoles with no icon show their name alone.
+_RD_CONSOLE_ICONS = {
+    "n64": "nintendo-64", "snes": "super-nintendo", "nes": "nintendo-nes", "gb": "game-boy",
+    "gbc": "game-boy-color", "gba": "game-boy-advance", "ds": "nintendo-ds", "3ds": "nintendo-3ds",
+    "gc": "nintendo-gamecube", "wii": "nintendo-wii", "wiiu": "nintendo-wii-u", "switch": "nintendo-switch",
+    "ps1": "playstation-1", "ps2": "playstation-2", "psp": "psp", "vita": "ps-vita",
+    "xbox": "microsoft-xbox", "x360": "microsoft-xbox-360", "genesis": "sega-genesis",
+    "saturn": "sega-saturn", "dc": "sega-dreamcast", "arcade": "arcade", "pc": "windows",
+    "mobile": "android", "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine",
+}
 
 
-def _recomp_href(app, picked, **extra):
-    qs = [("id", app["id"])] + [(f"inp_{k}", v) for k, v in picked.items() if v]
-    qs += [(k, v) for k, v in extra.items() if v]
-    return "/recomps/game?" + urllib.parse.urlencode(qs)
+def _rd_icon(origin):
+    slug = _RD_CONSOLE_ICONS.get(origin)
+    return f"/vendor/console-icons/{slug}.png" if slug else ""
 
 
-def _recomp_browser_html(app, picked, item, folder):
-    exts, takes_file, takes_folder = recomps.input_kinds(item)
-    pick = item.get("id", "game")
-    try:
-        entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
-    except OSError:
-        entries = []
-        folder = _HOME_DIR
-
-    def with_pick(path):
-        return _recomp_href(app, {**picked, pick: path})
-
-    items = []
-    if takes_folder:
-        items.append(f'<li><a href="{html.escape(with_pick(folder), quote=True)}"><b>✔ Use this folder</b></a></li>')
-    parent = os.path.dirname(folder.rstrip("/")) or "/"
-    if folder != "/":
-        items.append(f'<li><a href="{html.escape(_recomp_href(app, picked, pick=pick, dir=parent), quote=True)}">.. (up)</a></li>')
-    for e in entries:
-        if e.name.startswith("."):
-            continue
-        if e.is_dir():
-            items.append(f'<li><a href="{html.escape(_recomp_href(app, picked, pick=pick, dir=e.path), quote=True)}">📁 {html.escape(e.name)}</a></li>')
-        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name)):
-            items.append(f'<li><a href="{html.escape(with_pick(e.path), quote=True)}">🎮 {html.escape(e.name)}</a></li>')
-    places = " ".join(
-        f'<a class="recomp-chip" style="display:inline-flex;align-items:center;text-decoration:none" '
-        f'href="{html.escape(_recomp_href(app, picked, pick=pick, dir=path), quote=True)}">{html.escape(label)}</a>'
-        for label, path in _picker_locations()
-    )
-    return (f'<div class="recomp-tools">{places}</div><div style="font-size:0.85rem;opacity:0.7">{html.escape(folder)}</div>'
-            f'<ul class="recomp-files">{"".join(items) or "<li style=padding:8px>Nothing here</li>"}</ul>')
+def _rd_state(params):
+    return {k: (params.get(k) or [""])[0] for k in _RD_KEYS}
 
 
-def _recomp_picked(app, params):
+def _rd_url(state, picked=None, **over):
+    merged = {**state, **over}
+    qs = [(k, merged[k]) for k in _RD_KEYS if merged.get(k)]
+    qs += [(f"inp_{k}", v) for k, v in (picked or {}).items() if v]
+    return "/recomps?" + urllib.parse.urlencode(qs)
+
+
+def _rd_picked(app, params):
     picked = {}
     for item in recomps.shown_inputs(app):
         value = (params.get(f"inp_{item.get('id', 'game')}") or [""])[0]
@@ -7122,68 +7057,312 @@ def _recomp_picked(app, params):
     return picked
 
 
-def render_recomp_game(app, params, error=None):
-    launcher = app.get("launcher") or {}
-    reason = recomps.unsupported_reason(app) if launcher else "No Easy Setup"
-    picked = _recomp_picked(app, params)
-    parts = [f'<h2 style="margin-top:0">{html.escape(app.get("name", ""))}</h2>',
-             f'<p>{html.escape(app.get("blurb") or "")}</p>',
-             f'<p><b>Needs:</b> {html.escape(app.get("needs") or "")}</p>']
-    parts.append(_reports_html(recomps.scores().get(app["id"])))
-    if app.get("player_note"):
-        parts.append(f'<p style="opacity:0.8">{html.escape(app["player_note"])}</p>')
-    if launcher.get("prepare"):
-        parts.append(f'<p style="opacity:0.8">Setup step after download: {html.escape(launcher["prepare"].get("label") or "prepares the game files")}.</p>')
-    if error:
-        parts.append(f'<div class="recomp-msg bad">{html.escape(error)}</div>')
-    if reason:
-        parts.append(f'<div class="recomp-msg bad">SelfSteam cannot set this one up yet: {html.escape(reason)}.</div>')
+def _rd_dropdown(dom_id, trigger_inner, rows_html):
+    """Same click-to-open dropdown as the RetroArch console picker
+    (icons and a second line, which a native <select> cannot show)."""
+    return f"""
+    <div class="console-picker" id="{dom_id}-picker">
+      <button type="button" class="console-picker-trigger" onclick="selfsteamRdToggle(event, '{dom_id}')">
+        {trigger_inner}
+        <span class="console-picker-caret">&#9662;</span>
+      </button>
+      <div class="console-picker-panel" id="{dom_id}-panel" hidden>{rows_html}</div>
+    </div>"""
+
+
+def _rd_console_html(state, games):
+    counts = {}
+    for g in games:
+        if not g["reason"]:
+            counts[g["origin"]] = counts.get(g["origin"], 0) + 1
+    rows = []
+    for origin, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        icon = _rd_icon(origin)
+        img = f'<img class="apps-card-icon" src="{icon}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon"></span>'
+        href = _rd_url({"rd_console": origin})
+        rows.append(f"""
+      <a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" style="text-decoration:none;color:inherit">
+        {img}
+        <div class="apps-card-text">
+          <div class="apps-card-name">{html.escape(recomps.CONSOLE_NAMES.get(origin, origin.upper()))}</div>
+          <div class="apps-card-summary">{n} game{"" if n == 1 else "s"}</div>
+        </div>
+      </a>""")
+    current = state.get("rd_console")
+    if current:
+        icon = _rd_icon(current)
+        trigger = ((f'<img class="apps-card-icon" src="{icon}" alt="">' if icon else "")
+                   + f'<span class="console-picker-name">{html.escape(recomps.CONSOLE_NAMES.get(current, current))}</span>')
     else:
-        items = recomps.shown_inputs(app)
-        pick = (params.get("pick") or [""])[0]
-        all_ok = True
-        rows = []
-        for item in items:
-            iid = item.get("id", "game")
-            label = item.get("label") or iid
-            path = picked.get(iid)
-            optional = " (optional)" if item.get("optional") else ""
-            row = f'<div style="margin:14px 0"><b>{html.escape(label)}</b>{optional}'
-            if path and os.path.exists(path):
-                ok, message = recomps.check_input(app, item, path)
-                all_ok = all_ok and ok
-                without = {k: v for k, v in picked.items() if k != iid}
-                row += (f'<div style="font-size:0.85rem">{html.escape(path)} · '
-                        f'<a href="{html.escape(_recomp_href(app, picked, pick=iid, dir=os.path.dirname(path)), quote=True)}">change</a> · '
-                        f'<a href="{html.escape(_recomp_href(app, without), quote=True)}">clear</a></div>'
-                        f'<div class="recomp-msg {"ok" if ok else "bad"}">{html.escape(message)}</div>')
-            else:
-                if not item.get("optional"):
-                    all_ok = False
-                    pick = pick or iid
-                if pick != iid:
-                    row += f' · <a href="{html.escape(_recomp_href(app, picked, pick=iid), quote=True)}">pick</a>'
-            if pick == iid:
-                exts, _f, takes_folder = recomps.input_kinds(item)
-                kinds = ", ".join(exts + [".zip", ".7z"]) if exts else "any file"
-                if takes_folder:
-                    kinds += " or a folder"
-                start = (params.get("dir") or [""])[0] or (os.path.dirname(path) if path else "") or next(
-                    (os.path.dirname(p) for p in picked.values() if p), _HOME_DIR)
-                row += f'<div style="font-size:0.85rem;opacity:0.8">{html.escape(item.get("help") or "")} ({html.escape(kinds)})</div>'
-                row += _recomp_browser_html(app, picked, item, start)
-            rows.append(row + "</div>")
-        parts += rows
-        if all_ok:
-            hidden = "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
-                             for k, v in picked.items())
-            parts.append(f"""<form method="post" action="/recomps/add">
-<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}
-<button class="recomp-create" type="submit">Create Steam Shortcut</button></form>""")
-    body = f"""<div class="recomp-page"><p><a href="/recomps">← All recomps</a></p>
-<div class="recomp-detail"><img src="{html.escape(app.get("cover") or "", quote=True)}" alt="">
-<div class="recomp-detail-body">{"".join(parts)}</div></div></div>"""
-    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+        trigger = '<span class="console-picker-placeholder">Pick your console</span>'
+    return _rd_dropdown("rd-console", trigger, "".join(rows))
+
+
+def _rd_dot(report):
+    if not report or not report.get("n"):
+        return '<span class="rd-dot" style="background:#9e9e9e"></span>'
+    return f'<span class="rd-dot" style="background:{_score_colour(int(report.get("score") or 0))}"></span>'
+
+
+def _rd_report_text(report):
+    if not report or not report.get("n"):
+        return "No reports yet"
+    n = report["n"]
+    return f'{int(report.get("score") or 0)}% from {n} report{"" if n == 1 else "s"}'
+
+
+def _rd_game_html(state, games, reports):
+    console = state.get("rd_console")
+    rows = []
+    in_console = [g for g in games if g["origin"] == console]
+    # Ones SelfSteam can set up first, best reports first.
+    in_console.sort(key=lambda g: (g["reason"] is not None, -int((reports.get(g["id"]) or {}).get("score") or -1), g["name"].lower()))
+    for g in in_console:
+        report = reports.get(g["id"])
+        body = (f'{_rd_dot(report)}<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div>'
+                f'<div class="apps-card-summary">{html.escape(g["reason"] or _rd_report_text(report))}</div></div>')
+        if g["reason"]:
+            rows.append(f'<div class="apps-card console-picker-row" style="opacity:0.45;cursor:default">{body}</div>')
+        else:
+            href = _rd_url({"rd_console": console, "rd_game": g["id"]})
+            rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
+                        f'style="text-decoration:none;color:inherit">{body}</a>')
+    current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
+    if current:
+        trigger = f'{_rd_dot(reports.get(current["id"]))}<span class="console-picker-name">{html.escape(current["name"])}</span>'
+    else:
+        trigger = '<span class="console-picker-placeholder">Pick a game</span>'
+    return _rd_dropdown("rd-game", trigger, "".join(rows))
+
+
+def _rd_browser_html(state, picked, item, folder):
+    exts, takes_file, takes_folder = recomps.input_kinds(item)
+    pick = item.get("id", "game")
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
+    except OSError:
+        entries = []
+        folder = _HOME_DIR
+
+    def link(text, href):
+        return f'<a href="{html.escape(href, quote=True)}">{text}</a>'
+
+    rows = []
+    if takes_folder:
+        rows.append(link("<b>✔ Use this folder</b>", _rd_url(state, {**picked, pick: folder}, rd_pick="", rd_dir="")))
+    if folder != "/":
+        rows.append(link(".. (up)", _rd_url(state, picked, rd_pick=pick, rd_dir=os.path.dirname(folder.rstrip("/")) or "/")))
+    for e in entries:
+        if e.name.startswith("."):
+            continue
+        if e.is_dir():
+            rows.append(link(f"📁 {html.escape(e.name)}", _rd_url(state, picked, rd_pick=pick, rd_dir=e.path)))
+        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name)):
+            rows.append(link(f"🎮 {html.escape(e.name)}", _rd_url(state, {**picked, pick: e.path}, rd_pick="", rd_dir="")))
+    places = " ".join(
+        f'<a class="rd-place" href="{html.escape(_rd_url(state, picked, rd_pick=pick, rd_dir=path), quote=True)}">{html.escape(label)}</a>'
+        for label, path in _picker_locations()
+    )
+    return (f'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">{places}</div>'
+            f'<div style="font-size:0.75rem;opacity:0.7;word-break:break-all">{html.escape(folder)}</div>'
+            f'<div class="boxed-list" style="max-height:40vh">{"".join(rows) or "<span style=padding:8px>Nothing here</span>"}</div>')
+
+
+def _rd_inputs_html(state, app, picked):
+    """One picker per input. Returns (html, every required input ok)."""
+    pick = state.get("rd_pick")
+    out, all_ok = [], True
+    for item in recomps.shown_inputs(app):
+        iid = item.get("id", "game")
+        path = picked.get(iid)
+        exts, _f, takes_folder = recomps.input_kinds(item)
+        kinds = ", ".join(exts + [".zip", ".7z"]) if exts else "any file"
+        if takes_folder:
+            kinds += " or a folder"
+        label = html.escape(item.get("label") or iid)
+        optional = ' <span style="opacity:0.6">(optional)</span>' if item.get("optional") else ' <span class="required-asterisk">*</span>'
+        block = f'<div class="field-group"><label class="field-label">{label}{optional}</label>'
+        if path and os.path.exists(path):
+            ok, message = recomps.check_input(app, item, path)
+            all_ok = all_ok and ok
+            without = {k: v for k, v in picked.items() if k != iid}
+            block += (f'<div style="font-size:0.8rem;word-break:break-all">{html.escape(os.path.basename(path.rstrip("/")))} · '
+                      f'<a href="{html.escape(_rd_url(state, picked, rd_pick=iid, rd_dir=os.path.dirname(path.rstrip("/"))), quote=True)}">change</a> · '
+                      f'<a href="{html.escape(_rd_url(state, without, rd_pick="", rd_dir=""), quote=True)}">clear</a></div>'
+                      f'<div class="recomp-msg {"ok" if ok else "bad"}" style="font-size:0.8rem;padding:6px 10px;margin:4px 0">{html.escape(message)}</div>')
+        else:
+            if not item.get("optional"):
+                all_ok = False
+                pick = pick or iid
+            if pick != iid:
+                block += f'<a href="{html.escape(_rd_url(state, picked, rd_pick=iid), quote=True)}" style="font-size:0.85rem">Pick {html.escape(kinds)}</a>'
+        if pick == iid:
+            start = state.get("rd_dir") or (os.path.dirname(path) if path else "") or next(
+                (os.path.dirname(p.rstrip("/")) for p in picked.values() if p), _HOME_DIR)
+            block += f'<div style="font-size:0.75rem;opacity:0.75">{html.escape(item.get("help") or "")} ({html.escape(kinds)})</div>'
+            block += _rd_browser_html(state, picked, item, start)
+        out.append(block + "</div>")
+    return "".join(out), all_ok
+
+
+def _rd_left_html(state, games, reports, app, picked):
+    parts = [f'<div class="field-group"><label class="field-label">Console</label>{_rd_console_html(state, games)}</div>']
+    ready = False
+    if state.get("rd_console"):
+        parts.append(f'<div class="field-group"><label class="field-label">Game</label>{_rd_game_html(state, games, reports)}</div>')
+    if app:
+        report = reports.get(app["id"])
+        parts.append(f'<div style="font-size:0.8rem;opacity:0.85">{html.escape(app.get("needs") or "")}</div>')
+        if report and report.get("n"):
+            parts.append(_reports_html(report))
+        inputs_html, ready = _rd_inputs_html(state, app, picked)
+        parts.append(inputs_html)
+        if app.get("player_note"):
+            parts.append(f'<div style="font-size:0.8rem;opacity:0.75">{html.escape(app["player_note"])}</div>')
+        name = app.get("name") or app["id"]
+        parts.append(f"""<div class="selfsteam-spacer"></div>
+  <div class="field-group">
+    <label class="field-label" for="rd-name-field">Name</label>
+    <div class="field-with-clear">
+      <img class="name-field-icon" src="/vendor/name-field-wand.webp" alt="">
+      <input type="text" name="rd_match_name" id="rd-name-field" form="{_ADD_FORM_ID}" value="{html.escape(name, quote=True)}" placeholder="Shortcut name">
+    </div>
+  </div>""")
+    if app and ready:
+        button = '<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">Create Steam Shortcut</button>'
+    else:
+        button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
+                  f'{"Pick your game files" if app else "Pick a game"}</button>')
+    return f"""
+<div class="card">
+  <div style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;overflow:auto">{"".join(parts)}</div>
+  {button}
+</div>"""
+
+
+def _rd_middle_html(state, picked, matches, app):
+    term = state.get("rd_sgdb_q") or ("" if state.get("rd_sgdb_cleared") else
+                                      (matches[0]["name"] if matches else (app.get("game") or app.get("name") or "") if app else ""))
+    hidden = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v, quote=True)}">'
+                     for k, v in state.items() if v and k not in ("rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"))
+    hidden += "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
+                      for k, v in picked.items())
+    disabled = "" if (app and sgdb.has_api_key()) else " disabled"
+    clear_href = _rd_url(state, picked, rd_sgdb_q="", rd_resolved="", rd_sgdb_cleared="1")
+    if matches and sgdb.has_api_key() and matches[0].get("id") is not None:
+        rows = "".join(f'<a class="{"selected" if i == 0 else ""}" href="{html.escape(_rd_url(state, picked), quote=True)}">{html.escape(m["name"])}</a>'
+                       for i, m in enumerate(matches))
+        list_html = f'<div class="boxed-list">{rows}</div>'
+    else:
+        list_html = _placeholder_matches_html()
+    return f"""
+<div class="card">
+<form action="/recomps" method="get">
+  {hidden}
+  <div class="search-field-row">
+    <div class="field-with-clear">
+      <input type="text" name="rd_sgdb_q" value="{html.escape(term.lower())}" placeholder="SGDB search"{disabled}>
+      <a href="{html.escape(clear_href, quote=True)}" class="field-clear-btn" title="Clear">&#10005;</a>
+    </div>
+    <button type="submit" class="search-submit-btn" title="Search"{disabled}>{_SEARCH_ICON_SVG}</button>
+  </div>
+</form>
+  <div class="field-group" style="flex:1;min-height:0">
+    <h2>SGDB matches</h2>
+    {list_html}
+  </div>
+</div>"""
+
+
+_RD_ART_FIELDS = {"grid_vertical": "cover", "grid_horizontal": "grid", "hero": "hero", "logo": "logo", "icon": "icon"}
+
+_RD_JS = """<script>
+function selfsteamRdToggle(event, id) {
+  event.stopPropagation();
+  document.querySelectorAll(".console-picker-panel").forEach(function (p) { if (p.id !== id + "-panel") p.hidden = true; });
+  var panel = document.getElementById(id + "-panel");
+  if (panel) panel.hidden = !panel.hidden;
+}
+document.addEventListener("click", function () {
+  document.querySelectorAll(".console-picker-panel").forEach(function (p) { p.hidden = true; });
+});
+function selfsteamRdCreate(button) {
+  var form = document.getElementById("%s");
+  var data = new URLSearchParams(new FormData(form));
+  document.querySelectorAll('[form="%s"]').forEach(function (el) {
+    if ((el.type === "radio" || el.type === "checkbox") && !el.checked) return;
+    if (el.name) data.set(el.name, el.value);
+  });
+  button.disabled = true;
+  button.textContent = "Starting…";
+  fetch("/recomps/add", {method: "POST", body: data}).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.ok) { button.textContent = j.error || "Could not start"; button.disabled = false; return; }
+    var poll = function () {
+      fetch("/recomps/status?id=" + encodeURIComponent(j.id)).then(function (r) { return r.json(); }).then(function (s) {
+        if (s.error) { button.textContent = s.error; button.disabled = false; button.title = s.error; return; }
+        if (s.done) { location.href = "/"; return; }
+        button.textContent = s.step || "Working…";
+        setTimeout(poll, 1000);
+      }).catch(function () { setTimeout(poll, 2000); });
+    };
+    poll();
+  });
+}
+</script>""" % (_ADD_FORM_ID, _ADD_FORM_ID)
+
+
+def render_rnd(params):
+    state = _rd_state(params)
+    try:
+        games = recomps.easy_setup_games()
+    except Exception as e:  # noqa: BLE001 -- shown, the page still loads
+        return render(f'<div class="card"><p class="recomp-msg bad">Could not load the RnD list: {html.escape(str(e))}</p></div>',
+                      page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+    reports = recomps.scores()
+    app = recomps.find(state["rd_game"]) if state.get("rd_game") else None
+    if app and recomps.unsupported_reason(app):
+        app = None
+    if app and not state.get("rd_console"):
+        state["rd_console"] = app.get("origin") or ""
+    picked = _rd_picked(app, params) if app else {}
+
+    extra_head = _RECOMP_CSS + """<style>
+.rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin:0 10px 0 4px; }
+.rd-place { padding:2px 10px; border-radius:999px; background:rgba(126,87,194,0.15); text-decoration:none; color:inherit; font-size:0.8rem; font-weight:700; }
+</style>"""
+    matches, candidates = [], {}
+    if app and not state.get("rd_resolved"):
+        # Same quick page then SGDB search as /custom: show the panels
+        # at once, then reload with the search done.
+        extra_head += f'<meta http-equiv="refresh" content="0;url={html.escape(_rd_url(state, picked, rd_resolved="1"), quote=True)}">'
+        right = _ra_loading_artwork_html()
+    else:
+        if app:
+            name = app.get("game") or app.get("name") or app["id"]
+            matches = _resolve_matches(name, service_resolver.Resolved(name=name), state.get("rd_sgdb_q"))
+            if matches and matches[0].get("id") is not None:
+                candidates = _fetch_candidates(matches[0]["id"])
+            # RecompLauncher's own artwork first, so it is the default pick.
+            for basename, field in _RD_ART_FIELDS.items():
+                url = app.get(field)
+                if url:
+                    candidates[basename] = [{"url": url, "thumb": url}] + list(candidates.get(basename) or [])
+        right = _artwork_picker_html(candidates, prefix="rd_")
+
+    add_form = ""
+    if app:
+        hidden = "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
+                         for k, v in picked.items())
+        add_form = (f'<form id="{_ADD_FORM_ID}" onsubmit="return false">'
+                    f'<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}</form>')
+    body = f"""
+<div id="selfsteam-add-form-slot">{add_form}</div>
+<div class="selfsteam-columns">
+  <div class="selfsteam-left">{_rd_left_html(state, games, reports, app, picked)}</div>
+  <div class="selfsteam-middle">{_rd_middle_html(state, picked, matches, app)}</div>
+  <div class="selfsteam-right"><div class="card artwork-card">{right}</div></div>
+</div>{_RD_JS}"""
+    return render(body, page_title="Add recomp/decomp", extra_head=extra_head)
 
 
 # One setup job per recomp id: download, setup step, queue the shortcut.
@@ -7205,7 +7384,7 @@ def _recomp_job_update(app_id, **fields):
         job.update(fields)
 
 
-def _start_recomp_job(app, picked):
+def _start_recomp_job(app, picked, name, art_urls):
     app_id = app["id"]
     with _recomp_jobs_lock:
         if (_recomp_jobs.get(app_id) or {}).get("running"):
@@ -7219,21 +7398,22 @@ def _start_recomp_job(app, picked):
             kept = {}
             for iid, path in picked.items():
                 item = items[iid]
-                _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
+
                 def on_progress(done, total, name=os.path.basename(path)):
                     _recomp_job_update(app_id, step=f"Taking the files out of {name} ({done * 100 // total}%)")
 
+                _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
                 ok, message = recomps.check_input(app, item, path)
                 if ok and archives.is_archive(path) and message.startswith("Archive"):
-                    # An archive is checked on what it unpacks to.
+                    _recomp_job_update(app_id, step=f"Decompressing {os.path.basename(path)}")
                     unpacked = recomps.keep_input(app, item, path, on_progress)
                     ok, message = recomps.check_input(app, item, unpacked)
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
                 kept[iid] = recomps.keep_input(app, item, path, on_progress)
             if (app.get("launcher") or {}).get("prepare"):
-                _recomp_job_update(app_id, step=app["launcher"]["prepare"].get("label") or "Setting up the game")
                 label = app["launcher"]["prepare"].get("label") or "Setting up the game"
+                _recomp_job_update(app_id, step=label)
 
                 def on_line(line):
                     # "progress <0..1> <text>": the setup step's own progress.
@@ -7250,44 +7430,17 @@ def _start_recomp_job(app, picked):
                     _recomp_job_update(app_id, line=line)
 
                 recomps.prepare(app, dest, kept, on_line=on_line)
-            _recomp_job_update(app_id, step="Adding the shortcut")
+            _recomp_job_update(app_id, step="Downloading artwork")
             target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept)
-            name = app.get("name") or app_id
-            art = {"grid_vertical": app.get("cover"), "grid_horizontal": app.get("grid"),
-                   "hero": app.get("hero"), "logo": app.get("logo"), "icon": app.get("icon")}
-            selections = {k: {"url": v} for k, v in art.items() if v}
+            selections = {k: {"url": v} for k, v in art_urls.items() if v}
             asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
             compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
             pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
             _recomp_job_update(app_id, running=False, done=True, step="Done")
-        except Exception as e:  # noqa: BLE001 -- shown on the progress page
+        except Exception as e:  # noqa: BLE001 -- shown on the Create button
             _recomp_job_update(app_id, running=False, done=True, error=str(e))
 
     threading.Thread(target=run, daemon=True).start()
-
-
-def render_recomp_progress(app):
-    back = html.escape(f"/recomps/game?id={urllib.parse.quote(app['id'])}", quote=True)
-    body = f"""<div class="recomp-page"><h2>{html.escape(app.get("name", ""))}</h2>
-<div class="recomp-msg ok" id="recomp-step">Starting…</div>
-<pre id="recomp-lines" style="white-space:pre-wrap;font-size:0.8rem;opacity:0.8;max-height:50vh;overflow:auto"></pre>
-<p><a href="{back}" id="recomp-back" style="display:none">← Back to the game</a></p></div>
-<script>
-(function(){{
-  function poll(){{
-    fetch("/recomps/status?id={urllib.parse.quote(app['id'])}").then(function(r){{ return r.json(); }}).then(function(j){{
-      var step = document.getElementById("recomp-step");
-      document.getElementById("recomp-lines").textContent = (j.lines || []).join("\\n");
-      if (j.error) {{ step.className = "recomp-msg bad"; step.textContent = j.error; document.getElementById("recomp-back").style.display = ""; return; }}
-      if (j.done) {{ location.href = "/"; return; }}
-      step.textContent = j.step || "Working…";
-      setTimeout(poll, 1000);
-    }}).catch(function(){{ setTimeout(poll, 2000); }});
-  }}
-  poll();
-}})();
-</script>"""
-    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
 
 
 def render_gallery(design="a"):
@@ -7633,23 +7786,14 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/recomps":
-            self._send_html(render_recomps())
+            self._send_html(render_rnd(params))
             return
 
         if parsed.path == "/recomps/game":
-            app = recomps.find((params.get("id") or [""])[0])
-            if not app:
-                self._send_html(render("<p>Not found</p>"), status=404)
-                return
-            self._send_html(render_recomp_game(app, params))
-            return
-
-        if parsed.path == "/recomps/progress":
-            app = recomps.find((params.get("id") or [""])[0])
-            if not app:
-                self._send_html(render("<p>Not found</p>"), status=404)
-                return
-            self._send_html(render_recomp_progress(app))
+            # Old links: the game now opens inside the RnD page.
+            self._redirect("/recomps?" + urllib.parse.urlencode(
+                [("rd_game", (params.get("id") or [""])[0])]
+                + [(k, v[0]) for k, v in params.items() if k.startswith("inp_")]))
             return
 
         if parsed.path == "/recomps/status":
@@ -8082,20 +8226,22 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path == "/recomps/add":
             if not self._is_authenticated():
-                self._redirect("/login")
+                self._send_json({"ok": False, "error": "Signed out: reload the page"}, status=401)
                 return
             app = recomps.find((params.get("id") or [""])[0])
-            if not app:
-                self._send_html(render("<p>Not found</p>"), status=404)
+            if not app or recomps.unsupported_reason(app):
+                self._send_json({"ok": False, "error": "SelfSteam cannot set this one up"})
                 return
-            picked = _recomp_picked(app, params)
+            picked = _rd_picked(app, params)
             missing = [i.get("label") or i.get("id") for i in recomps.shown_inputs(app)
                        if not i.get("optional") and not os.path.exists(picked.get(i.get("id", "game"), ""))]
             if missing:
-                self._send_html(render_recomp_game(app, params, error=f"Still to pick: {', '.join(missing)}"))
+                self._send_json({"ok": False, "error": f"Still to pick: {', '.join(missing)}"})
                 return
-            _start_recomp_job(app, picked)
-            self._redirect(f"/recomps/progress?id={urllib.parse.quote(app['id'])}")
+            name = (params.get("rd_match_name") or [""])[0].strip() or app.get("name") or app["id"]
+            art = {basename: (params.get(f"artwork_rd_{basename}") or [""])[0] for basename in _RD_ART_FIELDS}
+            _start_recomp_job(app, picked, name, art)
+            self._send_json({"ok": True, "id": app["id"]})
             return
 
         if parsed.path == "/login":
