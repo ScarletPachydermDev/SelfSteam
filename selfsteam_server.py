@@ -55,6 +55,7 @@ import flathub_browse
 import host_exec
 import maintenance
 import pending_queue
+import recomps
 import multipart_upload
 import nsp_metadata
 import archives
@@ -6909,12 +6910,14 @@ def _gallery_heading_html(name, design="a"):
 
 
 # One colour per kind of shortcut, the same as Home's add cards.
-_KIND_COLOURS = {"url": "#e53935", "apps": "#43a047", "retroarch": "#f9b800", "emulators": "#1e88e5"}
+_KIND_COLOURS = {"url": "#e53935", "apps": "#43a047", "retroarch": "#f9b800", "emulators": "#1e88e5", "recomp": "#7e57c2"}
 
 
 def _shortcut_kind(shortcut):
     """url, apps, retroarch or emulators, or None for a shortcut SelfSteam
     did not make."""
+    if shortcut.get("recomp"):
+        return "recomp"
     if shortcut.get("ra_console"):
         return "retroarch"
     if shortcut.get("em_emulator"):
@@ -6932,8 +6935,165 @@ _KIND_ICONS = {
     "apps": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
     "retroarch": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8h12a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-3a3 3 0 0 1 3-3z"/><path d="M8 11v3M6.5 12.5h3"/></svg>',
     "emulators": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
+    "recomp": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>',
 }
-_KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators"}
+_KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators", "recomp": "Recomps"}
+
+
+_RECOMP_CSS = """<style>
+.recomp-page { max-width: 1500px; margin: 0 auto; padding: 0 16px 40px; }
+.recomp-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 18px; }
+.recomp-search { flex: 1 1 260px; height: 2.5rem; padding: 0 1rem; border-radius: 999px; border: 2px solid #7e57c2; font-size: 0.85rem; }
+.recomp-chip { height: 2.5rem; padding: 0 1rem; border-radius: 999px; border: 0; background: rgba(126,87,194,0.15); color: inherit; font: inherit; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+.recomp-chip.on { background: #7e57c2; color: #fff; }
+.recomp-grid { display: grid; grid-template-columns: repeat(auto-fill, 166px); gap: 18px; justify-content: center; }
+.recomp-card { display: block; text-decoration: none; color: inherit; font-size: 0.85rem; }
+.recomp-card img { width: 166px; height: 249px; object-fit: cover; border-radius: 8px; background: #ccc; display: block; }
+.recomp-card:focus img, .recomp-card:hover img { outline: 3px solid #7e57c2; outline-offset: 3px; }
+.recomp-card.off img { filter: grayscale(1); opacity: 0.45; }
+.recomp-card .recomp-name { margin-top: 6px; font-weight: 700; }
+.recomp-card .recomp-note { opacity: 0.7; }
+.recomp-detail { display: flex; gap: 28px; flex-wrap: wrap; }
+.recomp-detail > img { width: 240px; border-radius: 10px; align-self: flex-start; }
+.recomp-detail-body { flex: 1 1 420px; }
+.recomp-files { list-style: none; padding: 0; margin: 8px 0; max-height: 50vh; overflow: auto; border-radius: 8px; border: 1px solid rgba(128,128,128,0.35); }
+.recomp-files a { display: block; padding: 8px 12px; text-decoration: none; color: inherit; }
+.recomp-files a:hover, .recomp-files a:focus { background: rgba(126,87,194,0.18); }
+.recomp-msg { padding: 10px 14px; border-radius: 8px; margin: 10px 0; font-weight: 700; }
+.recomp-msg.ok { background: rgba(67,160,71,0.18); }
+.recomp-msg.bad { background: rgba(229,57,53,0.18); }
+.recomp-create { height: 2.5rem; padding: 0 1.4rem; border: 0; border-radius: 999px; background: #7e57c2; color: #fff; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+</style>"""
+
+
+def render_recomps():
+    try:
+        games = recomps.easy_setup_games()
+    except Exception as e:  # noqa: BLE001 -- shown, the page still loads
+        return render(f'<div class="recomp-page"><p class="recomp-msg bad">Could not load the recomp list: {html.escape(str(e))}</p></div>',
+                      page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+    counts = {}
+    for g in games:
+        counts[g["origin"]] = counts.get(g["origin"], 0) + 1
+    chips = '<button type="button" class="recomp-chip on" data-origin="">All</button>' + "".join(
+        f'<button type="button" class="recomp-chip" data-origin="{html.escape(o)}">'
+        f'{html.escape(recomps.CONSOLE_NAMES.get(o, o.upper()))} {n}</button>'
+        for o, n in sorted(counts.items(), key=lambda kv: -kv[1])
+    )
+    # Ones SelfSteam can set up first, then the rest greyed with why not.
+    games.sort(key=lambda g: g["reason"] is not None)
+    cards = "".join(
+        f'<a class="recomp-card{" off" if g["reason"] else ""}" href="/recomps/game?id={urllib.parse.quote(g["id"])}" '
+        f'data-origin="{html.escape(g["origin"])}" data-search="{html.escape((g["name"] + " " + g["game"]).lower(), quote=True)}">'
+        f'<img loading="lazy" src="{html.escape(g["cover"], quote=True)}" alt="">'
+        f'<div class="recomp-name">{html.escape(g["name"])}</div>'
+        f'<div class="recomp-note">{html.escape(recomps.CONSOLE_NAMES.get(g["origin"], g["origin"]))}'
+        f'{" · " + html.escape(g["reason"]) if g["reason"] else ""}</div></a>'
+        for g in games
+    )
+    script = """<script>
+(function(){
+  var origin = "", q = document.querySelector(".recomp-search");
+  function apply(){
+    var t = q.value.trim().toLowerCase();
+    document.querySelectorAll(".recomp-card").forEach(function(c){
+      var show = (!origin || c.dataset.origin === origin) && (!t || c.dataset.search.indexOf(t) >= 0);
+      c.style.display = show ? "" : "none";
+    });
+  }
+  q.addEventListener("input", apply);
+  document.querySelectorAll(".recomp-chip").forEach(function(b){
+    b.addEventListener("click", function(){
+      origin = b.dataset.origin;
+      document.querySelectorAll(".recomp-chip").forEach(function(x){ x.classList.toggle("on", x === b); });
+      apply();
+    });
+  });
+})();
+</script>"""
+    body = f"""<div class="recomp-page">
+<div class="recomp-tools"><input class="recomp-search" type="search" placeholder="Search {len(games)} recomps and decomps" autofocus></div>
+<div class="recomp-tools">{chips}</div>
+<div class="recomp-grid">{cards}</div>
+<p style="opacity:0.7;font-size:0.85rem;margin-top:24px">List from the RecompLauncher catalog, refreshed hourly.</p>
+</div>{script}"""
+    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+
+
+def _recomp_browser_html(app, folder):
+    exts = recomps.extensions(app) + [".zip"]
+    try:
+        entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
+    except OSError:
+        entries = []
+        folder = _HOME_DIR
+    base = f"/recomps/game?id={urllib.parse.quote(app['id'])}"
+    items = []
+    parent = os.path.dirname(folder.rstrip("/")) or "/"
+    if folder != "/":
+        items.append(f'<li><a href="{base}&dir={urllib.parse.quote(parent)}">.. (up)</a></li>')
+    for e in entries:
+        if e.name.startswith("."):
+            continue
+        if e.is_dir():
+            items.append(f'<li><a href="{base}&dir={urllib.parse.quote(e.path)}">📁 {html.escape(e.name)}</a></li>')
+        elif os.path.splitext(e.name)[1].lower() in exts:
+            items.append(f'<li><a href="{base}&rom={urllib.parse.quote(e.path)}">🎮 {html.escape(e.name)}</a></li>')
+    places = " ".join(
+        f'<a class="recomp-chip" style="display:inline-flex;align-items:center;text-decoration:none" '
+        f'href="{base}&dir={urllib.parse.quote(path)}">{html.escape(label)}</a>'
+        for label, path in _picker_locations()
+    )
+    return (f'<div class="recomp-tools">{places}</div><div style="font-size:0.85rem;opacity:0.7">{html.escape(folder)}</div>'
+            f'<ul class="recomp-files">{"".join(items) or "<li style=padding:8px>Nothing here</li>"}</ul>')
+
+
+def render_recomp_game(app, folder=None, rom=None, error=None):
+    launcher = app.get("launcher") or {}
+    item = recomps.game_input(app) or {}
+    reason = recomps.unsupported_reason(app) if launcher else "No Easy Setup"
+    parts = [f'<h2 style="margin-top:0">{html.escape(app.get("name", ""))}</h2>',
+             f'<p>{html.escape(app.get("blurb") or "")}</p>',
+             f'<p><b>Needs:</b> {html.escape(app.get("needs") or item.get("label") or "")}</p>']
+    if app.get("player_note"):
+        parts.append(f'<p style="opacity:0.8">{html.escape(app["player_note"])}</p>')
+    if error:
+        parts.append(f'<div class="recomp-msg bad">{html.escape(error)}</div>')
+    if reason:
+        parts.append(f'<div class="recomp-msg bad">SelfSteam cannot set this one up yet: {html.escape(reason)}.</div>')
+    elif rom:
+        ok, message = recomps.check_rom(app, recomps.keep_rom(app, rom)) if rom.lower().endswith(".zip") else recomps.check_rom(app, rom)
+        parts.append(f'<p><b>Picked:</b> {html.escape(rom)}</p><div class="recomp-msg {"ok" if ok else "bad"}">{html.escape(message)}</div>')
+        if ok:
+            parts.append(f"""<form method="post" action="/recomps/add">
+<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">
+<input type="hidden" name="rom" value="{html.escape(rom, quote=True)}">
+<button class="recomp-create" type="submit">Create Steam Shortcut</button></form>""")
+        start = os.path.dirname(rom)
+        parts.append('<h3>Pick another copy</h3>' + _recomp_browser_html(app, start))
+    else:
+        parts.append(f'<h3>Pick your copy ({html.escape(", ".join(recomps.extensions(app)))} or .zip)</h3>')
+        parts.append(_recomp_browser_html(app, folder or _HOME_DIR))
+    body = f"""<div class="recomp-page"><p><a href="/recomps">← All recomps</a></p>
+<div class="recomp-detail"><img src="{html.escape(app.get("cover") or "", quote=True)}" alt="">
+<div class="recomp-detail-body">{"".join(parts)}</div></div></div>"""
+    return render(body, page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+
+
+def _add_recomp(app, rom):
+    """Install, check, then queue the shortcut like every other tab."""
+    dest = recomps.install(app, step=lambda m: print(m, flush=True))
+    rom_path = recomps.keep_rom(app, rom)
+    ok, message = recomps.check_rom(app, rom_path)
+    if not ok:
+        raise RuntimeError(message)
+    target, start_dir, launch_options = recomps.shortcut_parts(app, dest, rom_path)
+    name = app.get("name") or app["id"]
+    art = {"grid_vertical": app.get("cover"), "grid_horizontal": app.get("grid"),
+           "hero": app.get("hero"), "logo": app.get("logo"), "icon": app.get("icon")}
+    selections = {k: {"url": v} for k, v in art.items() if v}
+    asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
+    pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths)
 
 
 def render_gallery(design="a"):
@@ -6951,12 +7111,12 @@ def render_gallery(design="a"):
     # whose kind it cannot know.
     groups = {"Games": [], "Sites": [], "Apps": [], "Manually added": []}
     if design == "b":
-        groups = {"RetroArch": [], "Emulators": [], "Sites": [], "Apps": [], "Manually added": []}
+        groups = {"RetroArch": [], "Emulators": [], "Recomps": [], "Sites": [], "Apps": [], "Manually added": []}
         for shortcut in shortcuts:
             groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Manually added")].append(shortcut)
         shortcuts = []
     for shortcut in shortcuts:
-        if shortcut.get("ra_console") or shortcut.get("em_emulator"):
+        if shortcut.get("ra_console") or shortcut.get("em_emulator") or shortcut.get("recomp"):
             groups["Games"].append(shortcut)
         elif shortcut.get("url"):
             groups["Sites"].append(shortcut)
@@ -6995,7 +7155,7 @@ def render_gallery(design="a"):
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add emulator game</span>
   </a>
-  <a class="add-card add-card-colour" href="#" title="Mockup: not built yet" style="--c:#7e57c2">
+  <a class="add-card add-card-colour" href="/recomps" style="--c:#7e57c2">
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add recomp/<wbr>decomp</span>
   </a>
@@ -7178,6 +7338,22 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
+        if parsed.path == "/recomps/add":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            app = recomps.find((params.get("id") or [""])[0])
+            rom = (params.get("rom") or [""])[0]
+            if not app or not rom or not os.path.isfile(rom):
+                self._send_html(render("<p>Not found</p>"), status=404)
+                return
+            try:
+                _add_recomp(app, rom)
+                self._redirect("/")
+            except Exception as e:  # noqa: BLE001 -- surfaced to the user
+                self._send_html(render_recomp_game(app, rom=None, folder=os.path.dirname(rom), error=str(e)))
+            return
+
         if parsed.path == "/login":
             # A remembered device (or a still-live session) landing on
             # /login directly -- e.g. an old bookmark/tab -- has nothing
@@ -7274,6 +7450,20 @@ class Handler(BaseHTTPRequestHandler):
 
         if parsed.path == "/":
             self._send_html(render_gallery((params.get("design") or ["a"])[0]))
+            return
+
+        if parsed.path == "/recomps":
+            self._send_html(render_recomps())
+            return
+
+        if parsed.path == "/recomps/game":
+            app = recomps.find((params.get("id") or [""])[0])
+            if not app:
+                self._send_html(render("<p>Not found</p>"), status=404)
+                return
+            self._send_html(render_recomp_game(
+                app, (params.get("dir") or [None])[0], (params.get("rom") or [None])[0],
+            ))
             return
 
         if parsed.path == "/custom":

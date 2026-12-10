@@ -963,6 +963,9 @@ def list_gridge_shortcuts():
                 "apps_preflight": apps_preflight,
                 "user_id": uid,
                 "managed": is_gridge_launch_wrapper(exe),
+                # Set up from the recomp page: its program lives in
+                # SelfSteam's own recomps folder.
+                "recomp": "/selfsteam/recomps/" in exe,
                 # Raw fields, used to pre-fill /custom's Target/Start In/
                 # Launch Options for anything that isn't a recognized
                 # URL/RetroArch/Emulators shortcut -- see _poster_card_html's
