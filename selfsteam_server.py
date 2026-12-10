@@ -326,7 +326,7 @@ header.selfsteam-header {
    otherwise render as a bare zero-content flex item taking up space. */
 .selfsteam-header-break { display: none; }
 /* Type scale for the header and Home: 0.85rem for controls and labels
-   (buttons, badge, counter, group headings, which read larger in capitals),
+   (buttons, badge, counter), 1rem for group headings (in capitals),
    1.25rem for the page title, 1.5rem for Home's headings and add cards. */
 .selfsteam-header-title strong { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
 .selfsteam-header-actions { display: flex; gap: 0.6rem; align-items: center; }
@@ -342,8 +342,15 @@ header.selfsteam-header {
 /* The logo takes the back button slot on top-level pages. */
 .selfsteam-logo { display: block; flex: 0 0 auto; object-fit: contain; }
 .queue-actions { display: flex; align-items: center; gap: 0.6rem; }
+/* The Save button and the SGDB badge share one pill: same height,
+   padding, font and weight. */
+.restart-btn, .sgdb-key-badge {
+  box-sizing: border-box; height: 2.5rem; padding: 0 1.2rem; border-radius: 20px;
+  display: inline-flex; align-items: center; font-family: inherit; font-size: 0.85rem;
+  font-weight: 700; line-height: 1;
+}
 .restart-btn {
-  width: auto; margin: 0; padding: 0.65rem 1.3rem; border-radius: 20px; font-size: 0.85rem;
+  width: auto; margin: 0;
   background: #1a1a1a; color: #fff; white-space: nowrap;
   /* A near-black fill on a light page is exactly the kind of color
      Dark Reader's inversion tends to map close to its own dark-mode
@@ -362,8 +369,7 @@ header.selfsteam-header {
 }
 .queue-counter.empty { background: #d8d8d8; color: #9a9a9a; }
 .sgdb-key-badge {
-  width: auto; margin: 0; padding: 0.5rem 1rem; border-radius: 20px; font-size: 0.85rem; font-weight: 700;
-  display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; text-decoration: none;
+  width: auto; margin: 0; gap: 0.4rem; cursor: pointer; text-decoration: none;
   background: var(--success-bg); border: 1px solid var(--success-border); color: var(--success-text);
 }
 .sgdb-key-badge.unverified {
@@ -989,7 +995,7 @@ input[type=file]::file-selector-button {
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
 .gallery-title { font-size: 1.5rem; }
 .gallery-category {
-  margin-top: 0.6rem; font-size: 0.85rem; font-weight: 700;
+  margin-top: 0.6rem; font-size: 1rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .gallery-sections { row-gap: 18px; padding-bottom: 2.5rem; }
