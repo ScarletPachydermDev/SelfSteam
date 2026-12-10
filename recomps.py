@@ -447,8 +447,10 @@ def shortcut_parts(app, dest, picked):
     values = _values(app, dest, picked)
     program = _program(app, dest, start["program"], values)
     args = [_quote(a) for a in _args(start.get("args"), values)]
-    env = [f"{k}={_quote(_fill(str(v), values))}" for k, v in (start.get("env") or {}).items()]
-    launch_options = " ".join(args)
-    if env:
-        launch_options = " ".join(env) + " %command% " + launch_options
+    # RecompLauncher sets these at every launch, and some recomps find
+    # their prepared files only through RECOMPLAUNCHER_DATA.
+    env_vars = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
+    env_vars.update({k: _fill(str(v), values) for k, v in (start.get("env") or {}).items()})
+    env = [f"{k}={_quote(v)}" for k, v in env_vars.items()]
+    launch_options = " ".join(env) + " %command% " + " ".join(args)
     return f'"{program}"', f'"{dest}"', launch_options.strip()
