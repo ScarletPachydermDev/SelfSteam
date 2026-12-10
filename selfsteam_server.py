@@ -7030,7 +7030,7 @@ _RD_CONSOLE_ICONS = {
     "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine",
     # Symbol only (cut from the same set's full logos), and PC's own.
     "gc": "gamecube-iso", "switch": "switch-iso", "x360": "x360-iso", "xbox": "xbox-iso",
-    "mobile": "android-iso", "pc": "pc",
+    "mobile": "android-iso", "pc": "pc", "switch2": "switch2-iso",
     # White monochrome logos (mono-*): shown black in light mode.
     "ps3": "mono-ps3", "ps4": "mono-ps4", "ps5": "mono-ps5", "wii": "mono-wii",
     "wiiu": "mono-wiiu", "vita": "mono-vita", "arcade": "mono-arcade",
@@ -7124,123 +7124,156 @@ def _rd_report_text(report):
     return f'{int(report.get("score") or 0)}% · {n} report{"" if n == 1 else "s"}'
 
 
+_RD_DOTS = {"runs": "🟢", "issues": "🟡", "broken": "🔴"}
+
+
+def _rd_dot_char(report):
+    if not report or not report.get("n"):
+        return "⚪"
+    score = int(report.get("score") or 0)
+    return _RD_DOTS["runs"] if score >= 80 else _RD_DOTS["issues"] if score >= 50 else _RD_DOTS["broken"]
+
+
 def _rd_game_html(state, games, reports):
+    """A native <select>, like the RetroArch tab's Core dropdown. Each
+    option: the game, then its report dot and score."""
     console = state.get("rd_console")
-    rows = []
     in_console = [g for g in games if g["origin"] == console]
-    # Ones SelfSteam can set up first, best reports first.
-    in_console.sort(key=lambda g: (g["reason"] is not None, -int((reports.get(g["id"]) or {}).get("score") or -1), g["name"].lower()))
+    in_console.sort(key=lambda g: (g["reason"] is not None, g["name"].lower()))
+    options = ['<option value="" disabled' + ("" if state.get("rd_game") else " selected") + '>Pick a game</option>']
     for g in in_console:
         report = reports.get(g["id"])
-        # Name on the left; report status and score on the right.
-        status = (f'<span class="rd-status">{html.escape(g["reason"])}</span>' if g["reason"] else
-                  f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span>')
-        body = (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div></div>{status}')
         if g["reason"]:
-            rows.append(f'<div class="apps-card console-picker-row" style="opacity:0.45;cursor:default">{body}</div>')
-        else:
-            href = _rd_url({"rd_console": console, "rd_game": g["id"]})
-            rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
-                        f'style="text-decoration:none;color:inherit">{body}</a>')
-    current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
-    if current:
-        trigger = (f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
-                   f'<span class="rd-status">{_rd_dot(reports.get(current["id"]))}{html.escape(_rd_report_text(reports.get(current["id"])))}</span>')
-    else:
-        trigger = '<span class="console-picker-placeholder">Pick a game</span>'
-    return _rd_dropdown("rd-game", trigger, "".join(rows))
+            continue  # only games SelfSteam can set up
+        href = _rd_url({"rd_console": console, "rd_game": g["id"]})
+        selected = " selected" if g["id"] == state.get("rd_game") else ""
+        options.append(f'<option value="{html.escape(href, quote=True)}"{selected}>{html.escape(g["name"])}  ·  '
+                       f'{_rd_dot_char(report)} {html.escape(_rd_report_text(report))}</option>')
+    return f'<select id="rd-game-select" onchange="if (this.value) location.href = this.value">{"".join(options)}</select>'
 
 
-def _rd_browser_html(state, picked, item, folder):
+def _rd_expected_text(app, item):
+    expected = recomps.expected_copy(app, item)
+    if expected:
+        return " or ".join(expected)
+    return item.get("label") or item.get("id") or "Game"
+
+
+def _rd_breadcrumbs(state, picked, pick, folder):
+    parts = [p for p in folder.split("/") if p]
+    crumbs = [f'<a href="{html.escape(_rd_url(state, picked, rd_pick=pick, rd_dir="/"), quote=True)}">/</a>']
+    built = ""
+    links = []
+    for part in parts:
+        built += "/" + part
+        links.append(f'<a href="{html.escape(_rd_url(state, picked, rd_pick=pick, rd_dir=built), quote=True)}">{html.escape(part)}</a>')
+    return crumbs[0] + (" " + " / ".join(links) if links else "")
+
+
+def _rd_location_button(state, picked, pick, folder):
+    """The same Home / drive cycling button as the other tabs' pickers."""
+    locations = _picker_locations()
+    real = os.path.realpath(folder)
+    active, depth = 0, -1
+    for i, (_label, mount) in enumerate(locations):
+        m = os.path.realpath(mount)
+        if (real == m or real.startswith(m.rstrip("/") + "/")) and len(m) > depth:
+            active, depth = i, len(m)
+    nxt = (active + 1) % len(locations)
+    href = _rd_url(state, picked, rd_pick=pick, rd_dir=locations[nxt][1])
+    return (f'<a class="picker-location-button" href="{html.escape(href, quote=True)}" title="Switch to {html.escape(locations[nxt][0])}">'
+            f'{html.escape(locations[active][0])}'
+            '<svg class="picker-location-cycle-icon" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.4" '
+            'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.7-4L3 10"></path>'
+            '<path d="M3 5v5h5"></path><path d="M4 13a8 8 0 0 0 14.7 4L21 14"></path><path d="M21 19v-5h-5"></path></svg></a>')
+
+
+def _rd_list_rows(state, picked, item, folder):
     exts, takes_file, takes_folder = recomps.input_kinds(item)
     pick = item.get("id", "game")
     try:
         entries = sorted(os.scandir(folder), key=lambda e: (not e.is_dir(), e.name.lower()))
     except OSError:
-        entries = []
-        folder = _HOME_DIR
-
-    def link(text, href):
-        return f'<a href="{html.escape(href, quote=True)}">{text}</a>'
-
+        return '<div class="row" style="color:var(--text-dim)">Permission denied</div>'
     rows = []
     if takes_folder:
-        rows.append(link("<b>✔ Use this folder</b>", _rd_url(state, {**picked, pick: folder}, rd_pick="", rd_dir="")))
-    if folder != "/":
-        rows.append(link(".. (up)", _rd_url(state, picked, rd_pick=pick, rd_dir=os.path.dirname(folder.rstrip("/")) or "/")))
+        href = _rd_url(state, {**picked, pick: folder}, rd_pick="", rd_dir="")
+        rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="folder-icon">&#10003;</span>Use this folder</a>')
     for e in entries:
         if e.name.startswith("."):
             continue
         if e.is_dir():
-            rows.append(link(f"📁 {html.escape(e.name)}", _rd_url(state, picked, rd_pick=pick, rd_dir=e.path)))
+            href = _rd_url(state, picked, rd_pick=pick, rd_dir=e.path)
+            rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="folder-icon">&#128193;</span>{html.escape(e.name)}</a>')
         elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name)):
-            rows.append(link(f"🎮 {html.escape(e.name)}", _rd_url(state, {**picked, pick: e.path}, rd_pick="", rd_dir="")))
-    places = " ".join(
-        f'<a class="rd-place" href="{html.escape(_rd_url(state, picked, rd_pick=pick, rd_dir=path), quote=True)}">{html.escape(label)}</a>'
-        for label, path in _picker_locations()
-    )
-    return (f'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:4px 0">{places}</div>'
-            f'<div style="font-size:0.75rem;opacity:0.7;word-break:break-all">{html.escape(folder)}</div>'
-            f'<div class="boxed-list" style="max-height:40vh">{"".join(rows) or "<span style=padding:8px>Nothing here</span>"}</div>')
+            href = _rd_url(state, {**picked, pick: e.path}, rd_pick="", rd_dir="")
+            rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="file-icon">&#128190;</span>{html.escape(e.name)}</a>')
+    return "".join(rows) or '<div class="row" style="color:var(--text-dim)">Nothing here.</div>'
 
 
 def _rd_inputs_html(state, app, picked):
-    """One picker per input. Returns (html, every required input ok)."""
+    """One picker per input, the same look as the RetroArch tab's: the
+    label says which copy (region, version) is expected; once a file is
+    picked, its name and an X replace the browser. Returns (html, every
+    required input ok)."""
     pick = state.get("rd_pick")
     out, all_ok = [], True
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
         path = picked.get(iid)
-        exts, _f, takes_folder = recomps.input_kinds(item)
-        kinds = ", ".join(exts + [".zip", ".7z"]) if exts else "any file"
-        if takes_folder:
-            kinds += " or a folder"
-        label = html.escape(item.get("label") or iid)
-        optional = ' <span style="opacity:0.6">(optional)</span>' if item.get("optional") else ' <span class="required-asterisk">*</span>'
-        block = f'<div class="field-group"><label class="field-label">{label}{optional}</label>'
-        expected = recomps.expected_copy(app, item)
-        if expected:
-            block += ('<div class="rd-expected"><b>Expected copy:</b> '
-                      + " · ".join(html.escape(e) for e in expected) + "</div>")
-        elif item.get("help"):
-            block += f'<div class="rd-expected"><b>Expected copy:</b> {html.escape(item["help"])}</div>'
+        label = html.escape(_rd_expected_text(app, item))
+        star = "" if item.get("optional") else ' <span class="required-asterisk">*</span>'
+        optional = ' <span style="color:var(--text-dim);font-weight:400">(optional)</span>' if item.get("optional") else ""
+        label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" '
+                      f'title="{label}">{label}{star}{optional}</span>')
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
             without = {k: v for k, v in picked.items() if k != iid}
-            block += (f'<div style="font-size:0.8rem;word-break:break-all">{html.escape(os.path.basename(path.rstrip("/")))} · '
-                      f'<a href="{html.escape(_rd_url(state, picked, rd_pick=iid, rd_dir=os.path.dirname(path.rstrip("/"))), quote=True)}">change</a> · '
-                      f'<a href="{html.escape(_rd_url(state, without, rd_pick="", rd_dir=""), quote=True)}">clear</a></div>'
-                      f'<div class="recomp-msg {"ok" if ok else "bad"}" style="font-size:0.8rem;padding:6px 10px;margin:4px 0">{html.escape(message)}</div>')
-        else:
-            if not item.get("optional"):
-                all_ok = False
-                pick = pick or iid
-            if pick != iid:
-                block += f'<a href="{html.escape(_rd_url(state, picked, rd_pick=iid), quote=True)}" style="font-size:0.85rem">Pick {html.escape(kinds)}</a>'
-        if pick == iid:
-            start = state.get("rd_dir") or (os.path.dirname(path) if path else "") or next(
-                (os.path.dirname(p.rstrip("/")) for p in picked.values() if p), _HOME_DIR)
-            block += f'<div style="font-size:0.75rem;opacity:0.75">Accepts {html.escape(kinds)}</div>'
-            block += _rd_browser_html(state, picked, item, start)
-        out.append(block + "</div>")
+            remove = _rd_url(state, without, rd_pick="", rd_dir="")
+            out.append(f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
+      {label_span}
+      <span class="selected-file-name">&#10003; {html.escape(os.path.basename(path.rstrip("/")))}</span>
+      <a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file">{_X_ICON_SVG}</a>
+    </label>
+    <div style="font-size:0.8rem;color:{"var(--text-dim)" if ok else "#e53935"}">{html.escape(message)}</div>
+  </div>""")
+            continue
+        if not item.get("optional"):
+            all_ok = False
+            pick = pick or iid
+        if pick != iid:
+            out.append(f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
+      <a href="{html.escape(_rd_url(state, picked, rd_pick=iid), quote=True)}" style="margin-left:auto;font-weight:400;font-size:0.85rem">Pick</a>
+    </label>
+  </div>""")
+            continue
+        folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
+        if not os.path.isdir(folder):
+            folder = _HOME_DIR
+        out.append(f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}</label>
+    <div class="picker-location-row"><div class="breadcrumbs">{_rd_breadcrumbs(state, picked, iid, folder)}</div>
+      {_rd_location_button(state, picked, iid, folder)}</div>
+    <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
+  </div>""")
     return "".join(out), all_ok
 
 
 def _rd_left_html(state, games, reports, app, picked):
-    parts = [f'<div class="field-group"><label class="field-label">Console</label>{_rd_console_html(state, games)}</div>']
+    parts = [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
     ready = False
     if state.get("rd_console"):
-        parts.append(f'<div class="field-group"><label class="field-label">Game</label>{_rd_game_html(state, games, reports)}</div>')
+        parts.append(f'<div class="field-group"><label class="field-label" for="rd-game-select">Game <span class="required-asterisk">*</span></label>'
+                     f'{_rd_game_html(state, games, reports)}</div>')
     if app:
-        report = reports.get(app["id"])
-        parts.append(f'<div style="font-size:0.8rem;opacity:0.85">{html.escape(app.get("needs") or "")}</div>')
-        if report and report.get("n"):
-            parts.append(_reports_html(report))
         inputs_html, ready = _rd_inputs_html(state, app, picked)
         parts.append(inputs_html)
-        if app.get("player_note"):
-            parts.append(f'<div style="font-size:0.8rem;opacity:0.75">{html.escape(app["player_note"])}</div>')
         name = app.get("name") or app["id"]
         parts.append(f"""<div class="selfsteam-spacer"></div>
   <div class="field-group">
@@ -7354,7 +7387,7 @@ def render_rnd(params):
 #rd-console-picker .apps-card-icon { object-fit: contain; }
 /* Wordmark logos need more width than a square; white ones are shown
    black on the light page (Dark Reader's own css below undoes it). */
-#rd-console-picker .apps-card-icon.rd-mono { width: 64px; filter: invert(1); background: transparent; }
+#rd-console-picker .apps-card-icon.rd-mono { filter: invert(1); background: transparent; }
 /* PC's icon is its own square tile: fill the whole box. */
 #rd-console-picker .apps-card-icon.rd-fill { object-fit: cover; }
 .rd-expected { font-size:0.85rem; padding:6px 10px; border-radius:8px; background:rgba(126,87,194,0.12); border-left:3px solid #7e57c2; margin:4px 0; }
