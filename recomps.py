@@ -14,6 +14,7 @@ import fnmatch
 import subprocess
 import json
 import os
+import re
 import shutil
 import tarfile
 import tempfile
@@ -263,6 +264,44 @@ def _n64_to_z64(data):
             b[i:i + 4] = data[i:i + 4][::-1]
         return bytes(b)
     return data
+
+
+_DISC_REGIONS = {"SCUS": "USA", "SLUS": "USA", "SCES": "Europe", "SLES": "Europe", "SCED": "Europe",
+                 "SCPS": "Japan", "SLPS": "Japan", "SLPM": "Japan", "SCAJ": "Asia", "SLAJ": "Asia",
+                 "SCKA": "Korea", "SLKA": "Korea", "CUSA": "USA", "CUSA-": "USA"}
+_N64_REGIONS = {"E": "USA", "P": "Europe", "J": "Japan", "U": "Australia", "D": "Germany", "F": "France",
+                "I": "Italy", "S": "Spain", "A": "all regions"}
+
+
+def _code_region(app, code):
+    if app.get("origin") == "n64" and len(code) == 4:
+        return _N64_REGIONS.get(code[3].upper())
+    return _DISC_REGIONS.get(code.upper()[:4])
+
+
+def expected_copy(app, item):
+    """What copy this input wants, for the page to show before picking:
+    the exact dumps (their names carry region and version), else the
+    game or disc codes with the region they stand for, else the
+    recomp's own description."""
+    dumps = item.get("dumps") or []
+    if dumps:
+        return [d.get("name") or "" for d in dumps if d.get("name")]
+    check = item.get("check") or {}
+    ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
+    if not ids:
+        # A PlayStation disc's boot file is its disc code (SCES_508.88).
+        for value in [check.get("iso9660"), check.get("file")] + list(item.get("contains") or []):
+            if isinstance(value, str) and re.match(r"^[A-Z]{4}[_-]\d{3}\.?\d{2}$", value):
+                ids = [value]
+                break
+    if ids:
+        out = []
+        for code in ids:
+            region = _code_region(app, code)
+            out.append(f"Code {code}" + (f" ({region})" if region else ""))
+        return out
+    return []
 
 
 def check_input(app, item, path):

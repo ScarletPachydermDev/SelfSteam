@@ -7182,6 +7182,12 @@ def _rd_inputs_html(state, app, picked):
         label = html.escape(item.get("label") or iid)
         optional = ' <span style="opacity:0.6">(optional)</span>' if item.get("optional") else ' <span class="required-asterisk">*</span>'
         block = f'<div class="field-group"><label class="field-label">{label}{optional}</label>'
+        expected = recomps.expected_copy(app, item)
+        if expected:
+            block += ('<div class="rd-expected"><b>Expected copy:</b> '
+                      + " · ".join(html.escape(e) for e in expected) + "</div>")
+        elif item.get("help"):
+            block += f'<div class="rd-expected"><b>Expected copy:</b> {html.escape(item["help"])}</div>'
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
@@ -7199,7 +7205,7 @@ def _rd_inputs_html(state, app, picked):
         if pick == iid:
             start = state.get("rd_dir") or (os.path.dirname(path) if path else "") or next(
                 (os.path.dirname(p.rstrip("/")) for p in picked.values() if p), _HOME_DIR)
-            block += f'<div style="font-size:0.75rem;opacity:0.75">{html.escape(item.get("help") or "")} ({html.escape(kinds)})</div>'
+            block += f'<div style="font-size:0.75rem;opacity:0.75">Accepts {html.escape(kinds)}</div>'
             block += _rd_browser_html(state, picked, item, start)
         out.append(block + "</div>")
     return "".join(out), all_ok
@@ -7328,6 +7334,7 @@ def render_rnd(params):
 
     extra_head = _RECOMP_CSS + """<style>
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin:0 10px 0 4px; }
+.rd-expected { font-size:0.85rem; padding:6px 10px; border-radius:8px; background:rgba(126,87,194,0.12); border-left:3px solid #7e57c2; margin:4px 0; }
 .rd-place { padding:2px 10px; border-radius:999px; background:rgba(126,87,194,0.15); text-decoration:none; color:inherit; font-size:0.8rem; font-weight:700; }
 </style>"""
     matches, candidates = [], {}
