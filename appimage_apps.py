@@ -94,6 +94,18 @@ APPS = {
         "allow_prerelease": True,
         "binary_asset_re": re.compile(r"^RecompLauncher_.*_amd64\.AppImage$"),
     },
+    "io.github.xjaus.xjaus": {
+        "name": "XJAUS",
+        # Real description, confirmed via the repo's own GitHub
+        # "description" field.
+        "summary": "Desktop client for Xbox Cloud Gaming and Xbox Remote Play",
+        "icon": "https://raw.githubusercontent.com/perjesus111-hub/xjaus/main/resources/icons/128x128.png",
+        "homepage": "https://github.com/perjesus111-hub/xjaus",
+        "install_type": "github",
+        "release_api": "https://api.github.com/repos/perjesus111-hub/xjaus/releases/latest",
+        # Versioned name; a .zsync and source tarballs sit beside it.
+        "binary_asset_re": re.compile(r"^XJAUS-.*-x86_64\.AppImage$"),
+    },
 }
 
 # Same layout convention as standalone_emulators._binary_dir -- a
