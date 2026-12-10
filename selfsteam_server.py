@@ -914,7 +914,7 @@ input[type=file]::file-selector-button {
    see .shortcut-poster's own comment), so letting the grid track
    stretch wider than 230px would leave the art not covering its own
    cell. */
-.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 230px)); gap: 24px; justify-content: center; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(166px, 166px)); gap: 18px; justify-content: center; }
 /* Fixed pixel sizes throughout this poster, not responsive/aspect-ratio
    based -- scaled up (195x229 -> 230x270, same ~0.852 aspect ratio) from
    the design handoff's own exact coordinates (steam-webapp-creator/
@@ -926,7 +926,7 @@ input[type=file]::file-selector-button {
    cluster sitting on that exact corner hid the one visual cue (page
    background through the cut) that would have shown it. The image
    approach has no such gap: it's just always visibly there. */
-.shortcut-poster { position: relative; width: 230px; height: 270px; flex: 0 0 auto; }
+.shortcut-poster { position: relative; width: 166px; height: 249px; flex: 0 0 auto; }
 /* Queued for removal (not yet committed) -- Edit/Remove stay clickable
    (still a real /pending item, cancelable there), this is purely a
    visible "this is going away" signal on the gallery itself. */
@@ -936,7 +936,7 @@ input[type=file]::file-selector-button {
   background: url(/vendor/poster-frame.webp) no-repeat; background-size: 100% 100%;
 }
 .poster-art {
-  position: absolute; left: 11px; top: 11px; width: 166px; height: 249px; border-radius: 8px;
+  position: absolute; left: 0; top: 0; width: 166px; height: 249px; border-radius: 8px;
   object-fit: cover; display: block; background: var(--skeleton);
 }
 .poster-art-noimg {
@@ -944,10 +944,11 @@ input[type=file]::file-selector-button {
   padding: 12px; box-sizing: border-box;
 }
 .poster-art-noimg span { font-size: 0.95rem; font-weight: 600; color: var(--text-dim); word-break: break-word; }
-.poster-icons { position: absolute; right: 7px; bottom: 7px; display: flex; flex-direction: column; gap: 7px; }
+/* Inside the artwork's bottom-right corner, so cards can sit close. */
+.poster-icons { position: absolute; right: 6px; bottom: 6px; display: flex; flex-direction: column; gap: 6px; }
 .poster-kind-icon {
   width: 33px; height: 33px; flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
-  color: #111;
+  color: #111; background: rgba(255,255,255,0.85); border-radius: 7px;
 }
 .poster-icon-btn {
   width: 33px; height: 33px; flex: 0 0 auto; margin: 0; padding: 0; border-radius: 7px;
