@@ -29,7 +29,8 @@ SOFTWARE.
 ----------------------------------------------------------------------
 
 The monochrome icons under vendor/console-icons/mono-*.png (PlayStation
-3, 4 and 5, Wii, Wii U, PS Vita, Arcade) are from:
+3, 4 and 5, Wii, Wii U, PS Vita; PS4, PS5 and Vita with the PlayStation
+symbol cut off) are from:
 
   Monochrome Gaming Logos, by HVR88 and contributors
   https://github.com/HVR88/Monochrome-Gaming-Logos
@@ -40,3 +41,5 @@ the repository, which this is. Logos are trademarks of their owners and
 are used here only to identify each platform.
 
 vendor/console-icons/pc.png was supplied by the SelfSteam author.
+vendor/console-icons/mono-arcade.png (a pixel invader) was drawn for
+SelfSteam from an 11x8 grid.
