@@ -6896,13 +6896,13 @@ def render_remove_confirm(appid, name, romfile):
 def _gallery_heading_html(name, design="a"):
     """Group heading underlined in its kind's colour: Games mixes
     RetroArch and emulator games, so its line is half yellow, half blue;
-    shortcuts added in Steam itself get purple."""
+    shortcuts added in Steam itself get orange."""
     kind = {v: k for k, v in _KIND_TITLES.items()}.get(name)
     if name == "Games":
         line = (f"linear-gradient(to right, {_KIND_COLOURS['retroarch']} 50%, "
                 f"{_KIND_COLOURS['emulators']} 50%)")
     elif name == "Manually added":
-        line = "linear-gradient(#8e24aa, #8e24aa)"
+        line = "linear-gradient(#fb8c00, #fb8c00)"
     elif kind:
         line = f"linear-gradient({_KIND_COLOURS[kind]}, {_KIND_COLOURS[kind]})"
     else:
@@ -6939,7 +6939,7 @@ _KIND_ICONS = {
     "emulators": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="11" rx="2"/><path d="M9 20h6M12 16v4"/></svg>',
     "recomp": '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg>',
 }
-_KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators", "recomp": "Recomps"}
+_KIND_TITLES = {"url": "Sites", "apps": "Apps", "retroarch": "RetroArch", "emulators": "Emulators", "recomp": "Recomp/decomp"}
 
 
 _RECOMP_CSS = """<style>
@@ -7251,14 +7251,16 @@ def render_gallery(design="a"):
     # _poster_card_html's Edit link already branches on -- in this order.
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
     # whose kind it cannot know.
-    groups = {"Games": [], "Sites": [], "Apps": [], "Manually added": []}
+    groups = {"Games": [], "Recomp/decomp": [], "Sites": [], "Apps": [], "Manually added": []}
     if design == "b":
-        groups = {"RetroArch": [], "Emulators": [], "Recomps": [], "Sites": [], "Apps": [], "Manually added": []}
+        groups = {"RetroArch": [], "Emulators": [], "Recomp/decomp": [], "Sites": [], "Apps": [], "Manually added": []}
         for shortcut in shortcuts:
             groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Manually added")].append(shortcut)
         shortcuts = []
     for shortcut in shortcuts:
-        if shortcut.get("ra_console") or shortcut.get("em_emulator") or shortcut.get("recomp"):
+        if shortcut.get("recomp"):
+            groups["Recomp/decomp"].append(shortcut)
+        elif shortcut.get("ra_console") or shortcut.get("em_emulator"):
             groups["Games"].append(shortcut)
         elif shortcut.get("url"):
             groups["Sites"].append(shortcut)
