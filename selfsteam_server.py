@@ -7051,7 +7051,7 @@ def _recomp_browser_html(app, picked, item, folder):
             continue
         if e.is_dir():
             items.append(f'<li><a href="{html.escape(_recomp_href(app, picked, pick=pick, dir=e.path), quote=True)}">📁 {html.escape(e.name)}</a></li>')
-        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts + [".zip"]):
+        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name)):
             items.append(f'<li><a href="{html.escape(with_pick(e.path), quote=True)}">🎮 {html.escape(e.name)}</a></li>')
     places = " ".join(
         f'<a class="recomp-chip" style="display:inline-flex;align-items:center;text-decoration:none" '
@@ -7113,7 +7113,7 @@ def render_recomp_game(app, params, error=None):
                     row += f' · <a href="{html.escape(_recomp_href(app, picked, pick=iid), quote=True)}">pick</a>'
             if pick == iid:
                 exts, _f, takes_folder = recomps.input_kinds(item)
-                kinds = ", ".join(exts + [".zip"]) if exts else "any file"
+                kinds = ", ".join(exts + [".zip", ".7z"]) if exts else "any file"
                 if takes_folder:
                     kinds += " or a folder"
                 start = (params.get("dir") or [""])[0] or (os.path.dirname(path) if path else "") or next(
@@ -7167,10 +7167,11 @@ def _start_recomp_job(app, picked):
             kept = {}
             for iid, path in picked.items():
                 item = items[iid]
-                ok, message = recomps.check_input(app, item, path)
+                _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
+                kept[iid] = recomps.keep_input(app, item, path)
+                ok, message = recomps.check_input(app, item, kept[iid])
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
-                kept[iid] = recomps.keep_input(app, item, path)
             if (app.get("launcher") or {}).get("prepare"):
                 _recomp_job_update(app_id, step=app["launcher"]["prepare"].get("label") or "Setting up the game")
                 label = app["launcher"]["prepare"].get("label") or "Setting up the game"

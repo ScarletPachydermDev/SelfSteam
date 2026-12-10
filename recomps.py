@@ -23,6 +23,7 @@ import urllib.request
 import zipfile
 import zlib
 
+import archives
 import host_exec
 
 CATALOG_URL = "https://recomplauncher.com/pc-catalog.json"
@@ -222,7 +223,9 @@ def check_input(app, item, path):
     if not takes_file:
         return False, "Expects a folder"
     ext = os.path.splitext(path)[1].lower()
-    if exts and ext not in exts and ext != ".zip":
+    if archives.is_archive(path) and ext not in exts:
+        return True, "Archive: unpacked and checked when you click Create"
+    if exts and ext not in exts:
         return False, f"Wrong file type: expects {', '.join(exts)}"
     size = os.path.getsize(path)
     dumps = item.get("dumps") or []
@@ -335,23 +338,28 @@ def install(app, step=lambda _msg: None):
 
 
 def keep_input(app, item, path):
-    """A zipped copy the recomp cannot read itself is unpacked into the
-    recomp's own folder. Anything else stays where it is."""
+    """An archive (zip, 7z, rar, tar) the recomp cannot read itself is
+    unpacked into the recomp's own folder, once, and the game file in it
+    is used: a .cue before its .bin, else the largest matching file.
+    Anything else stays where it is."""
     exts, _f, _d = input_kinds(item)
-    if not path.lower().endswith(".zip") or ".zip" in exts:
+    ext = os.path.splitext(path)[1].lower()
+    if not archives.is_archive(path) or ext in exts:
         return path
-    with zipfile.ZipFile(path) as z:
-        names = [n for n in z.namelist() if not n.endswith("/")]
-        wanted = [n for n in names if os.path.splitext(n)[1].lower() in exts] or names
-        if not wanted:
-            raise RuntimeError(f"{os.path.basename(path)} is empty")
-        member = max(wanted, key=lambda n: z.getinfo(n).file_size)
-        out_dir = os.path.join(install_dir(app), "rom", item.get("id", "game"))
-        os.makedirs(out_dir, exist_ok=True)
-        out = os.path.join(out_dir, os.path.basename(member))
-        with z.open(member) as src, open(out, "wb") as dst:
-            shutil.copyfileobj(src, dst)
-    return out
+    out_dir = os.path.join(install_dir(app), "rom", item.get("id", "game"), archives._stem(path))
+    if not os.path.isdir(out_dir):
+        os.makedirs(os.path.dirname(out_dir), exist_ok=True)
+        tmp = tempfile.mkdtemp(prefix=".unpacking-", dir=os.path.dirname(out_dir))
+        try:
+            archives._unpack(path, tmp)
+            os.rename(tmp, out_dir)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise
+    picked = archives.main_file(out_dir, exts or None)
+    if not picked:
+        raise RuntimeError(f"Nothing usable found inside {os.path.basename(path)}")
+    return picked
 
 
 def _fill(text, values):
