@@ -325,7 +325,10 @@ header.selfsteam-header {
    where .selfsteam-header-left stays a real flex box and this would
    otherwise render as a bare zero-content flex item taking up space. */
 .selfsteam-header-break { display: none; }
-.selfsteam-header-title strong { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+/* Type scale for the header and Home: 0.85rem for controls and labels
+   (buttons, badge, counter, group headings, which read larger in capitals),
+   1.25rem for the page title, 1.5rem for Home's headings and add cards. */
+.selfsteam-header-title strong { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; }
 .selfsteam-header-actions { display: flex; gap: 0.6rem; align-items: center; }
 .icon-btn-round {
   width: 3rem; margin: 0; padding: 0; height: 3rem; border-radius: 10px;
@@ -340,7 +343,7 @@ header.selfsteam-header {
 .selfsteam-logo { display: block; flex: 0 0 auto; object-fit: contain; }
 .queue-actions { display: flex; align-items: center; gap: 0.6rem; }
 .restart-btn {
-  width: auto; margin: 0; padding: 0.65rem 1.3rem; border-radius: 20px; font-size: 0.9rem;
+  width: auto; margin: 0; padding: 0.65rem 1.3rem; border-radius: 20px; font-size: 0.85rem;
   background: #1a1a1a; color: #fff; white-space: nowrap;
   /* A near-black fill on a light page is exactly the kind of color
      Dark Reader's inversion tends to map close to its own dark-mode
@@ -359,7 +362,7 @@ header.selfsteam-header {
 }
 .queue-counter.empty { background: #d8d8d8; color: #9a9a9a; }
 .sgdb-key-badge {
-  width: auto; margin: 0; padding: 0.5rem 1rem; border-radius: 20px; font-size: 0.8rem; font-weight: 700;
+  width: auto; margin: 0; padding: 0.5rem 1rem; border-radius: 20px; font-size: 0.85rem; font-weight: 700;
   display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; text-decoration: none;
   background: var(--success-bg); border: 1px solid var(--success-border); color: var(--success-text);
 }
@@ -970,7 +973,7 @@ input[type=file]::file-selector-button {
   width: 166px; height: 249px; flex: 0 0 auto; border-radius: 8px; background: var(--skeleton);
   display: flex; align-items: center; justify-content: center; color: var(--text-dim);
 }
-.add-card-label { font-size: 1.8rem; font-weight: 700; }
+.add-card-label { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
 /* Four add cards, one per kind of shortcut, each opening /new on its own
    tab (the tab bar is hidden there: Home is where the kind is picked).
    The same card as before, coloured, all four the same width: four in a
@@ -984,16 +987,16 @@ input[type=file]::file-selector-button {
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
-.gallery-title { font-size: 1.3rem; }
+.gallery-title { font-size: 1.5rem; }
 .gallery-category {
-  margin-top: 0.6rem; font-size: 1rem; font-weight: 700;
+  margin-top: 0.6rem; font-size: 0.85rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .gallery-sections { row-gap: 18px; padding-bottom: 2.5rem; }
 @media (max-width: 600px) {
   .add-card { gap: 1rem; padding: 10px 1.4rem 10px 10px; }
   .add-card-tile { width: 99px; height: 149px; }
-  .add-card-label { font-size: 1.4rem; }
+  .add-card-label { font-size: 1.25rem; }
 }
 /* Steam Deck-class widths (~1280px) still fit 3 columns side by side
    (the 960px breakpoint below is what actually stacks them), but
