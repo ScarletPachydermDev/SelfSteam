@@ -7338,22 +7338,6 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
-        if parsed.path == "/recomps/add":
-            if not self._is_authenticated():
-                self._redirect("/login")
-                return
-            app = recomps.find((params.get("id") or [""])[0])
-            rom = (params.get("rom") or [""])[0]
-            if not app or not rom or not os.path.isfile(rom):
-                self._send_html(render("<p>Not found</p>"), status=404)
-                return
-            try:
-                _add_recomp(app, rom)
-                self._redirect("/")
-            except Exception as e:  # noqa: BLE001 -- surfaced to the user
-                self._send_html(render_recomp_game(app, rom=None, folder=os.path.dirname(rom), error=str(e)))
-            return
-
         if parsed.path == "/login":
             # A remembered device (or a still-live session) landing on
             # /login directly -- e.g. an old bookmark/tab -- has nothing
@@ -7889,6 +7873,22 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length).decode()
         params = urllib.parse.parse_qs(body)
+
+        if parsed.path == "/recomps/add":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            app = recomps.find((params.get("id") or [""])[0])
+            rom = (params.get("rom") or [""])[0]
+            if not app or not rom or not os.path.isfile(rom):
+                self._send_html(render("<p>Not found</p>"), status=404)
+                return
+            try:
+                _add_recomp(app, rom)
+                self._redirect("/")
+            except Exception as e:  # noqa: BLE001 -- surfaced to the user
+                self._send_html(render_recomp_game(app, rom=None, folder=os.path.dirname(rom), error=str(e)))
+            return
 
         if parsed.path == "/login":
             submitted = (params.get("code") or [""])[0]
