@@ -7173,7 +7173,23 @@ def _start_recomp_job(app, picked):
                 kept[iid] = recomps.keep_input(app, item, path)
             if (app.get("launcher") or {}).get("prepare"):
                 _recomp_job_update(app_id, step=app["launcher"]["prepare"].get("label") or "Setting up the game")
-                recomps.prepare(app, dest, kept, on_line=lambda l: _recomp_job_update(app_id, line=l))
+                label = app["launcher"]["prepare"].get("label") or "Setting up the game"
+
+                def on_line(line):
+                    # "progress <0..1> <text>": the setup step's own progress.
+                    bits = line.split(" ", 2)
+                    if bits[0] == "progress" and len(bits) > 1:
+                        try:
+                            pct = round(float(bits[1]) * 100)
+                        except ValueError:
+                            pct = None
+                        if pct is not None:
+                            text = bits[2] if len(bits) > 2 else label
+                            _recomp_job_update(app_id, step=f"{text} ({pct}%)")
+                            return
+                    _recomp_job_update(app_id, line=line)
+
+                recomps.prepare(app, dest, kept, on_line=on_line)
             _recomp_job_update(app_id, step="Adding the shortcut")
             target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept)
             name = app.get("name") or app_id

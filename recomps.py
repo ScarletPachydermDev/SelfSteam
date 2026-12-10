@@ -409,12 +409,19 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     if not step:
         return
     values = _values(app, dest, picked)
+    done = [_fill(d, values) for d in step.get("done") or []]
+    if done and all(os.path.exists(p) for p in done):
+        on_line("Already set up, skipping the setup step")
+        return
     program = _program(app, dest, step["program"], values)
     args = _args(step.get("args"), values)
     for option in step.get("options") or []:
         if option.get("required") and option.get("os") in (None, "linux", ["linux"]):
             args += _args(option.get("args"), values)
-    env = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
+    # Some setup steps open a window (shaders are built on the GPU):
+    # the session's own display, as SelfSteam's splash screen uses.
+    env = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"],
+           "DISPLAY": ":0", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
     env.update({k: _fill(str(v), values) for k, v in (step.get("env") or {}).items()})
     # Through the host, not this sandbox: AppImages need the host's FUSE
     # and the recomp was built against the host's libraries.
@@ -429,7 +436,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     code = proc.wait()
     if code != 0:
         raise RuntimeError(f"Setup step failed (exit code {code})")
-    missing = [p for p in (_fill(d, values) for d in step.get("done") or []) if not os.path.exists(p)]
+    missing = [p for p in done if not os.path.exists(p)]
     if missing:
         raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
 
