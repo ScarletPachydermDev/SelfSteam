@@ -211,7 +211,8 @@ def check_rom(app, path):
             return True, f"Game code {code} matches"
         return False, f"Game code {code}, expected {' or '.join(ids)}: wrong game or region"
     if dumps:
-        return True, "Not a known dump: it may still work"
+        names = ", ".join(d.get("name", "?") for d in dumps)
+        return True, f"Not the copy this recomp lists ({names}): it may refuse to start"
     return True, "Could not be checked"
 
 
