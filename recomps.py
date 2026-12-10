@@ -109,6 +109,59 @@ def catalog():
     return data["apps"]
 
 
+SCORES_URL = "https://recomplauncher.com/api/play.php?a=scores"
+_SCORES_FILE = os.path.join(os.path.dirname(_CACHE_FILE), "recomp-scores.json")
+_scores_refreshing = False
+
+
+def _fetch_scores():
+    req = urllib.request.Request(SCORES_URL, headers=_UA)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = json.load(resp)
+    if not isinstance(data.get("pc"), dict):
+        raise RuntimeError("Player reports have no pc list")
+    os.makedirs(os.path.dirname(_SCORES_FILE), exist_ok=True)
+    tmp = _SCORES_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data["pc"], f)
+    os.replace(tmp, _SCORES_FILE)
+    return data["pc"]
+
+
+def scores():
+    """Player reports per recomp id, from the same site: score, number of
+    reports, runs/issues/broken, and per system (linux, deck...). Cached
+    and refreshed in the background like the catalog; when they cannot
+    be had at all the page simply shows none."""
+    global _scores_refreshing
+    try:
+        age = time.time() - os.path.getmtime(_SCORES_FILE)
+        with open(_SCORES_FILE) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        try:
+            return _fetch_scores()
+        except Exception as e:  # noqa: BLE001 -- reports are extra, never block the page
+            print(f"Player reports unavailable: {e}", flush=True)
+            return {}
+    if age > CATALOG_MAX_AGE:
+        with _lock:
+            start = not _scores_refreshing
+            _scores_refreshing = True
+        if start:
+            def run():
+                global _scores_refreshing
+                try:
+                    _fetch_scores()
+                except Exception as e:  # noqa: BLE001
+                    print(f"Player reports refresh failed: {e}", flush=True)
+                finally:
+                    with _lock:
+                        _scores_refreshing = False
+            threading.Thread(target=run, daemon=True).start()
+    return data
+
+
 def find(app_id):
     return next((a for a in catalog() if a.get("id") == app_id), None)
 
@@ -173,6 +226,7 @@ def easy_setup_games():
             "cover": app.get("cover") or app.get("grid") or "",
             "blurb": app.get("blurb") or "",
             "reason": unsupported_reason(app),
+            "version": str(app.get("version") or ""),
         })
     games.sort(key=lambda g: g["name"].lower())
     return games

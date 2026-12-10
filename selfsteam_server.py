@@ -6964,8 +6964,57 @@ _RECOMP_CSS = """<style>
 .recomp-msg { padding: 10px 14px; border-radius: 8px; margin: 10px 0; font-weight: 700; }
 .recomp-msg.ok { background: rgba(67,160,71,0.18); }
 .recomp-msg.bad { background: rgba(229,57,53,0.18); }
+.recomp-score { display: inline-block; padding: 1px 7px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 0.75rem; margin-right: 4px; }
+.recomp-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; margin: 6px 0; max-width: 420px; }
+.recomp-bar span { display: block; }
+.recomp-legend { font-size: 0.85rem; display: flex; gap: 14px; flex-wrap: wrap; }
 .recomp-create { height: 2.5rem; padding: 0 1.4rem; border: 0; border-radius: 999px; background: #7e57c2; color: #fff; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
 </style>"""
+
+
+_VERDICT_COLOURS = {"runs": "#43a047", "issues": "#f9b800", "broken": "#e53935"}
+
+
+def _score_colour(score):
+    return _VERDICT_COLOURS["runs"] if score >= 80 else _VERDICT_COLOURS["issues"] if score >= 50 else _VERDICT_COLOURS["broken"]
+
+
+def _score_badge(report):
+    if not report or not report.get("n"):
+        return '<span style="opacity:0.6">No reports yet</span>'
+    score = int(report.get("score") or 0)
+    return (f'<span class="recomp-score" style="background:{_score_colour(score)}">{score}%</span>'
+            f'<span style="opacity:0.7">{report["n"]} report{"s" if report["n"] != 1 else ""}</span>')
+
+
+def _reports_html(report):
+    """Player reports on the game page: the runs/issues/broken split, the
+    Linux and Steam Deck scores, and common problems."""
+    if not report or not report.get("n"):
+        return '<p style="opacity:0.7">No player reports yet on RecompLauncher.</p>'
+    v = report.get("verdicts") or {}
+    total = sum(v.get(k, 0) for k in _VERDICT_COLOURS) or 1
+    bar = "".join(f'<span style="flex:{v[k]};background:{c}"></span>' for k, c in _VERDICT_COLOURS.items() if v.get(k))
+    labels = {"runs": "Runs well", "issues": "Has issues", "broken": "Broken"}
+    legend = "".join(f'<span><b style="color:{c}">●</b> {labels[k]} {v.get(k, 0)}</span>' for k, c in _VERDICT_COLOURS.items())
+    systems = report.get("sys") or {}
+    sys_bits = []
+    for key, name in (("linux", "Linux"), ("deck", "Steam Deck"), ("windows", "Windows")):
+        if systems.get(key, {}).get("n"):
+            sc = int(systems[key]["score"])
+            sys_bits.append(f'{name} <span class="recomp-score" style="background:{_score_colour(sc)}">{sc}%</span>'
+                            f'<span style="opacity:0.7">({systems[key]["n"]})</span>')
+    problems = report.get("problems") or {}
+    problem_text = ", ".join(k for k, _ in sorted(problems.items(), key=lambda kv: -kv[1])[:4]) if isinstance(problems, dict) else ""
+    cur = report.get("cur") or {}
+    cur_text = (f' · this version ({html.escape(str(cur.get("version")))}): {int(cur.get("score") or 0)}% from {cur.get("n")}'
+                if cur.get("n") else "")
+    return (f'<div style="margin:12px 0"><b>Player reports</b> {_score_badge(report)}'
+            f'<span style="opacity:0.7">{cur_text}</span>'
+            f'<div class="recomp-bar">{bar}</div><div class="recomp-legend">{legend}</div>'
+            + (f'<div class="recomp-legend" style="margin-top:6px">{" · ".join(sys_bits)}</div>' if sys_bits else "")
+            + (f'<div style="font-size:0.85rem;opacity:0.8;margin-top:6px">Reported problems: {html.escape(problem_text)}</div>' if problem_text else "")
+            + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
 def render_recomps():
@@ -6982,6 +7031,7 @@ def render_recomps():
         f'{html.escape(recomps.CONSOLE_NAMES.get(o, o.upper()))} {n}</button>'
         for o, n in sorted(counts.items(), key=lambda kv: -kv[1])
     )
+    reports = recomps.scores()
     # Ones SelfSteam can set up first, then the rest greyed with why not.
     games.sort(key=lambda g: g["reason"] is not None)
     cards = "".join(
@@ -6989,6 +7039,7 @@ def render_recomps():
         f'data-origin="{html.escape(g["origin"])}" data-search="{html.escape((g["name"] + " " + g["game"]).lower(), quote=True)}">'
         f'<img loading="lazy" src="{html.escape(g["cover"], quote=True)}" alt="">'
         f'<div class="recomp-name">{html.escape(g["name"])}</div>'
+        f'<div class="recomp-note">{_score_badge(reports.get(g["id"]))}</div>'
         f'<div class="recomp-note">{html.escape(recomps.CONSOLE_NAMES.get(g["origin"], g["origin"]))}'
         f'{" · " + html.escape(g["reason"]) if g["reason"] else ""}</div></a>'
         for g in games
@@ -7078,6 +7129,7 @@ def render_recomp_game(app, params, error=None):
     parts = [f'<h2 style="margin-top:0">{html.escape(app.get("name", ""))}</h2>',
              f'<p>{html.escape(app.get("blurb") or "")}</p>',
              f'<p><b>Needs:</b> {html.escape(app.get("needs") or "")}</p>']
+    parts.append(_reports_html(recomps.scores().get(app["id"])))
     if app.get("player_note"):
         parts.append(f'<p style="opacity:0.8">{html.escape(app["player_note"])}</p>')
     if launcher.get("prepare"):
