@@ -598,6 +598,44 @@ def set_steam_input_enabled(appid, enabled, user_id=None):
     return True
 
 
+def set_compat_tool(appid, tool="proton_experimental"):
+    """Force a compatibility tool (Proton) for one shortcut, the same
+    entry Steam writes for "Force the use of a specific Steam Play
+    compatibility tool": InstallConfigStore/Software/Valve/Steam/
+    CompatToolMapping/<appid> in <steam root>/config/config.vdf (text
+    VDF). Same targeted line edit as set_steam_input_enabled, anchored
+    on the section's own indentation (four tabs, confirmed on a real
+    file). Must run while Steam is stopped, or Steam writes its own copy
+    back over it. Returns False when the file has no such section."""
+    path = os.path.join(steam_paths.find_steam_root(), "config", "config.vdf")
+    if not os.path.isfile(path):
+        return False
+    with open(path, encoding="utf-8", newline="") as f:
+        content = f.read()
+    appid = str(appid)
+    entry = (f'\t\t\t\t\t"{appid}"\n\t\t\t\t\t{{\n'
+             f'\t\t\t\t\t\t"name"\t\t"{tool}"\n\t\t\t\t\t\t"config"\t\t""\n'
+             f'\t\t\t\t\t\t"priority"\t\t"250"\n\t\t\t\t\t}}\n')
+    section_re = re.compile(r'^\t\t\t\t"CompatToolMapping"\n\t\t\t\t\{\n(.*?)^\t\t\t\t\}\n', re.DOTALL | re.MULTILINE)
+    match = section_re.search(content)
+    if match:
+        body = match.group(1)
+        old_re = re.compile(r'^\t\t\t\t\t"' + re.escape(appid) + r'"\n\t\t\t\t\t\{\n.*?^\t\t\t\t\t\}\n', re.DOTALL | re.MULTILINE)
+        body = old_re.sub("", body) + entry
+        content = content[:match.start(1)] + body + content[match.end(1):]
+    else:
+        steam_re = re.compile(r'^\t\t\t"Steam"\n\t\t\t\{\n', re.MULTILINE)
+        steam = steam_re.search(content)
+        if not steam:
+            return False
+        block = f'\t\t\t\t"CompatToolMapping"\n\t\t\t\t{{\n{entry}\t\t\t\t}}\n'
+        content = content[:steam.end()] + block + content[steam.end():]
+    shutil.copy2(path, path + ".bak")
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(content)
+    return True
+
+
 def register_custom_shortcut(name, target, start_dir, launch_options, asset_paths, user_id=None):
     """Like register_steam_shortcut, but for the /custom page: writes
     target/start_dir/launch_options straight into shortcuts.vdf as

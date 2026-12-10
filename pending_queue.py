@@ -71,7 +71,7 @@ def add(name, url, couch_mode, asset_paths, browser_app_id=None, launch_args=Non
         _save(items)
 
 
-def add_custom(name, target, start_dir, launch_options, asset_paths):
+def add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=None):
     # Separate item type from "add" (URL/RetroArch/Emulators) since it
     # commits through create_webapp.register_custom_shortcut instead --
     # that one writes target/start_dir/launch_options verbatim rather
@@ -85,6 +85,7 @@ def add_custom(name, target, start_dir, launch_options, asset_paths):
             "start_dir": start_dir,
             "launch_options": launch_options,
             "asset_paths": asset_paths,
+            "compat_tool": compat_tool,
             "queued_at": time.time(),
         })
         _save(items)

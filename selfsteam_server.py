@@ -6556,9 +6556,11 @@ def _run_commit_in_background(items, label):
                         standalone_emulators.EMULATORS["shadPS4"], shadps4_base_title_id,
                     )
             elif item.get("type") == "add_custom":
-                create_webapp.register_custom_shortcut(
+                appid = create_webapp.register_custom_shortcut(
                     item["name"], item["target"], item["start_dir"], item["launch_options"], item["asset_paths"],
                 )
+                if item.get("compat_tool"):
+                    create_webapp.set_compat_tool(appid, item["compat_tool"])
             else:
                 create_webapp.register_steam_shortcut(
                     item["name"], item["url"], item["asset_paths"],
@@ -7093,7 +7095,8 @@ def _add_recomp(app, rom):
            "hero": app.get("hero"), "logo": app.get("logo"), "icon": app.get("icon")}
     selections = {k: {"url": v} for k, v in art.items() if v}
     asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
-    pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths)
+    compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
+    pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
 
 
 def render_gallery(design="a"):

@@ -7,7 +7,8 @@ for the ones with Easy Setup, the recomp's own recomplauncher.json under
 (inputs), how to check it (check, dumps) and how to start it (start).
 SelfSteam reads that data; it uses none of RecompLauncher's code.
 
-Step 1 covers only recomps with a Linux build and no prepare step.
+Covers recomps with no prepare step: Linux builds run natively,
+Windows-only builds through Proton (Steam's own, set per shortcut).
 """
 import fnmatch
 import json
@@ -111,10 +112,21 @@ def _is_easy_setup(app):
     return bool((app.get("support") or {}).get("easy_setup")) and isinstance(app.get("launcher"), dict)
 
 
+def platform(app):
+    """linux when the recomp has a Linux build, else windows (run
+    through Proton), else None."""
+    assets = app.get("assets") or {}
+    if "linux" in assets:
+        return "linux"
+    if "windows" in assets:
+        return "windows"
+    return None
+
+
 def unsupported_reason(app):
     launcher = app.get("launcher") or {}
-    if "linux" not in (app.get("assets") or {}):
-        return "Windows only"
+    if platform(app) is None:
+        return "No Linux or Windows build"
     if launcher.get("prepare"):
         return "Needs a setup step"
     inputs = launcher.get("inputs") or []
@@ -230,7 +242,7 @@ def installed_tag(app):
 
 def _release(app):
     repo = app["repo"]
-    tag = app.get("linux_tag") or app.get("tag")
+    tag = (app.get("linux_tag") if platform(app) == "linux" else None) or app.get("tag")
     url = (f"https://api.github.com/repos/{repo}/releases/tags/{tag}" if tag
            else f"https://api.github.com/repos/{repo}/releases/latest")
     with urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=30) as resp:
@@ -246,7 +258,7 @@ def install(app, step=lambda _msg: None):
     dest = install_dir(app)
     if installed_tag(app) == tag and tag:
         return dest
-    pattern = app["assets"]["linux"]
+    pattern = app["assets"][platform(app)]
     asset = next((a for a in release.get("assets") or [] if fnmatch.fnmatch(a["name"], pattern)), None)
     if not asset:
         raise RuntimeError(f"{app.get('name')}: no release file matching {pattern}")
@@ -348,14 +360,15 @@ def shortcut_parts(app, dest, rom):
     for candidate in start["program"]:
         for base in (dest, os.path.join(dest, "usr", "bin")):
             path = os.path.join(base, _fill(candidate, values))
-            if os.path.isfile(path) and not path.lower().endswith(".exe"):
+            if os.path.isfile(path) and path.lower().endswith(".exe") == (platform(app) == "windows"):
                 program = path
                 break
         if program:
             break
     if not program:
         raise RuntimeError(f"{app.get('name')}: none of {start['program']} found in the release")
-    os.chmod(program, os.stat(program).st_mode | 0o111)
+    if platform(app) == "linux":
+        os.chmod(program, os.stat(program).st_mode | 0o111)
     args = []
     for arg in start.get("args") or []:
         filled = _fill(arg, values)
