@@ -3912,7 +3912,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
         )
     else:
         remove_btn = ""
-    icon_html = f'<img class="apps-card-icon" src="{html.escape(icon)}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon"></span>'
+    icon_html = f'<img class="apps-card-icon" src="{html.escape(icon)}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon" style="background:transparent"></span>'
     # title on the link itself (not a separate icon) -- a native
     # browser tooltip on hover, same zero-JS mechanism
     # _info_tooltip_icon_html's own icons use, just without one here.
@@ -7024,11 +7024,12 @@ _RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_sgdb_q", "rd_resol
 _RD_CONSOLE_ICONS = {
     "n64": "nintendo-64", "snes": "super-nintendo", "nes": "nintendo-nes", "gb": "game-boy",
     "gbc": "game-boy-color", "gba": "game-boy-advance", "ds": "nintendo-ds", "3ds": "nintendo-3ds",
-    "gc": "nintendo-gamecube", "wii": "nintendo-wii", "wiiu": "nintendo-wii-u", "switch": "nintendo-switch",
-    "ps1": "playstation-1", "ps2": "playstation-2", "psp": "psp", "vita": "ps-vita",
-    "xbox": "microsoft-xbox", "x360": "microsoft-xbox-360", "genesis": "sega-genesis",
-    "saturn": "sega-saturn", "dc": "sega-dreamcast", "arcade": "arcade", "pc": "windows",
-    "mobile": "android", "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine",
+    "ps1": "playstation-1", "ps2": "playstation-2", "psp": "psp",
+    "genesis": "sega-genesis", "saturn": "sega-saturn", "dc": "sega-dreamcast",
+    "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine",
+    # Symbol only (cut from the same set's full logos), and PC's own.
+    "gc": "gamecube-iso", "switch": "switch-iso", "x360": "x360-iso", "xbox": "xbox-iso",
+    "mobile": "android-iso", "pc": "pc",
 }
 
 
@@ -7076,9 +7077,10 @@ def _rd_console_html(state, games):
         if not g["reason"]:
             counts[g["origin"]] = counts.get(g["origin"], 0) + 1
     rows = []
-    for origin, n in sorted(counts.items(), key=lambda kv: -kv[1]):
+    counts.pop("other", None)
+    for origin, n in sorted(counts.items(), key=lambda kv: recomps.CONSOLE_NAMES.get(kv[0], kv[0]).lower()):
         icon = _rd_icon(origin)
-        img = f'<img class="apps-card-icon" src="{icon}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon"></span>'
+        img = f'<img class="apps-card-icon" src="{icon}" alt="" loading="lazy">' if icon else '<span class="apps-card-icon" style="background:transparent"></span>'
         href = _rd_url({"rd_console": origin})
         rows.append(f"""
       <a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" style="text-decoration:none;color:inherit">
@@ -7106,9 +7108,9 @@ def _rd_dot(report):
 
 def _rd_report_text(report):
     if not report or not report.get("n"):
-        return "No reports yet"
+        return "No reports"
     n = report["n"]
-    return f'{int(report.get("score") or 0)}% from {n} report{"" if n == 1 else "s"}'
+    return f'{int(report.get("score") or 0)}% · {n} report{"" if n == 1 else "s"}'
 
 
 def _rd_game_html(state, games, reports):
@@ -7119,8 +7121,10 @@ def _rd_game_html(state, games, reports):
     in_console.sort(key=lambda g: (g["reason"] is not None, -int((reports.get(g["id"]) or {}).get("score") or -1), g["name"].lower()))
     for g in in_console:
         report = reports.get(g["id"])
-        body = (f'{_rd_dot(report)}<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div>'
-                f'<div class="apps-card-summary">{html.escape(g["reason"] or _rd_report_text(report))}</div></div>')
+        # Name on the left; report status and score on the right.
+        status = (f'<span class="rd-status">{html.escape(g["reason"])}</span>' if g["reason"] else
+                  f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span>')
+        body = (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div></div>{status}')
         if g["reason"]:
             rows.append(f'<div class="apps-card console-picker-row" style="opacity:0.45;cursor:default">{body}</div>')
         else:
@@ -7129,7 +7133,8 @@ def _rd_game_html(state, games, reports):
                         f'style="text-decoration:none;color:inherit">{body}</a>')
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
     if current:
-        trigger = f'{_rd_dot(reports.get(current["id"]))}<span class="console-picker-name">{html.escape(current["name"])}</span>'
+        trigger = (f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
+                   f'<span class="rd-status">{_rd_dot(reports.get(current["id"]))}{html.escape(_rd_report_text(reports.get(current["id"])))}</span>')
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
@@ -7333,7 +7338,9 @@ def render_rnd(params):
     picked = _rd_picked(app, params) if app else {}
 
     extra_head = _RECOMP_CSS + """<style>
-.rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin:0 10px 0 4px; }
+.rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
+.rd-status { margin-left:auto; padding-left:12px; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.8rem; opacity:0.85; }
+#rd-console-picker .apps-card-icon { object-fit: contain; }
 .rd-expected { font-size:0.85rem; padding:6px 10px; border-radius:8px; background:rgba(126,87,194,0.12); border-left:3px solid #7e57c2; margin:4px 0; }
 .rd-place { padding:2px 10px; border-radius:999px; background:rgba(126,87,194,0.15); text-decoration:none; color:inherit; font-size:0.8rem; font-weight:700; }
 </style>"""
