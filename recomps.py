@@ -25,6 +25,7 @@ import zlib
 
 import archives
 import host_exec
+import xdvdfs
 
 CATALOG_URL = "https://recomplauncher.com/pc-catalog.json"
 CATALOG_MAX_AGE = 3600
@@ -152,8 +153,8 @@ def unsupported_reason(app):
             if item.get("optional"):
                 continue
             return "Needs extra files"
-        if item.get("extract") or item.get("into") or item.get("contains"):
-            return "Needs files taken out of the disc"
+        if item.get("extract") not in (None, "xdvdfs", "iso9660"):
+            return "Needs a disc format SelfSteam cannot read"
     if not (launcher.get("start") or {}).get("program"):
         return "No start command"
     return None
@@ -219,10 +220,19 @@ def check_input(app, item, path):
     if os.path.isdir(path):
         if not takes_folder:
             return False, "Expects a file, not a folder"
+        missing = _missing_contents(item, path)
+        if missing:
+            return False, f"This folder has no {', '.join(missing)}: not the right game files"
         return True, "Folder picked"
     if not takes_file:
         return False, "Expects a folder"
     ext = os.path.splitext(path)[1].lower()
+    if item.get("extract") == "xdvdfs" and os.path.isfile(path):
+        if not xdvdfs.is_xdvdfs(path):
+            return False, "Not an Xbox disc image"
+        return True, "Xbox disc image: its files are taken out when you click Create"
+    if item.get("extract") == "iso9660" and os.path.isfile(path):
+        return True, "Disc image: its files are taken out when you click Create"
     if archives.is_archive(path) and ext not in exts:
         return True, "Archive: unpacked and checked when you click Create"
     if exts and ext not in exts:
@@ -320,12 +330,12 @@ def install(app, step=lambda _msg: None):
         entries = os.listdir(files)
         if len(entries) == 1 and os.path.isdir(os.path.join(files, entries[0])):
             files = os.path.join(files, entries[0])
-        old_data = os.path.join(dest, "recompdata")
-        if os.path.isdir(old_data) and not os.path.exists(os.path.join(files, "recompdata")):
-            shutil.move(old_data, os.path.join(files, "recompdata"))
-        old_rom = os.path.join(dest, "rom")
-        if os.path.isdir(old_rom) and not os.path.exists(os.path.join(files, "rom")):
-            shutil.move(old_rom, os.path.join(files, "rom"))
+        # Keep what is not part of the release: saves (recompdata),
+        # unpacked copies (rom) and game files taken out of a disc.
+        if os.path.isdir(dest):
+            for name in os.listdir(dest):
+                if name != _RELEASE_MARKER and not os.path.exists(os.path.join(files, name)):
+                    shutil.move(os.path.join(dest, name), os.path.join(files, name))
         with open(os.path.join(files, _RELEASE_MARKER), "w") as f:
             f.write(tag)
         if os.path.exists(dest):
@@ -337,11 +347,98 @@ def install(app, step=lambda _msg: None):
     return dest
 
 
-def keep_input(app, item, path):
-    """An archive (zip, 7z, rar, tar) the recomp cannot read itself is
-    unpacked into the recomp's own folder, once, and the game file in it
-    is used: a .cue before its .bin, else the largest matching file.
+def keep_input(app, item, path, on_progress=lambda _d, _t: None):
+    """The path the recomp is given for a picked copy, after preparing it
+    the way the input asks:
+    - an archive (zip, 7z, rar, tar) the recomp cannot read itself is
+      unpacked into the recomp's own folder, once, and the game file in
+      it used: a .cue before its .bin, else the largest matching file;
+    - extract: a disc image's files are taken out into a folder;
+    - into: a picked folder or file is copied into the recomp's folder;
+    - contains (and check.file): files that must then be there.
     Anything else stays where it is."""
+    path = _unpack_archive(app, item, path)
+    if item.get("extract") and os.path.isfile(path):
+        path = _extract_disc(app, item, path, on_progress)
+    elif item.get("into"):
+        path = _copy_into(app, item, path)
+    missing = _missing_contents(item, path)
+    if missing:
+        raise RuntimeError(f"{os.path.basename(path)} has no {', '.join(missing)}: not the right game files")
+    return path
+
+
+def _missing_contents(item, path):
+    if not os.path.isdir(path):
+        return []
+    want = list(item.get("contains") or [])
+    if (item.get("check") or {}).get("file"):
+        want.append(item["check"]["file"])
+    want = list(dict.fromkeys(want))
+    missing = []
+    for rel in want:
+        # Case-insensitive, one part at a time: discs mix the two.
+        here = path
+        for part in rel.split("/"):
+            match = next((n for n in os.listdir(here) if n.lower() == part.lower()), None) if os.path.isdir(here) else None
+            if not match:
+                missing.append(rel)
+                break
+            here = os.path.join(here, match)
+    return missing
+
+
+def _extract_disc(app, item, path, on_progress):
+    """Take every file out of a disc image into the recomp's own folder,
+    once: into the input's own "into" folder, or one named after it."""
+    dest = os.path.join(install_dir(app), item.get("into") or f"disc-{item.get('id', 'game')}")
+    marker = os.path.join(dest, ".selfsteam-extracted")
+    try:
+        with open(marker) as f:
+            if f.read() == os.path.basename(path):
+                return dest
+    except OSError:
+        pass
+    if os.path.isdir(dest):
+        _make_writable(dest)
+        shutil.rmtree(dest)
+    os.makedirs(dest)
+    if item["extract"] == "xdvdfs":
+        xdvdfs.extract(path, dest, on_progress)
+    else:
+        archives._unpack(path, dest)
+    # Files off a disc keep its read-only modes; the recomp may write
+    # beside them, and a later Create must be able to replace them.
+    _make_writable(dest)
+    with open(marker, "w") as f:
+        f.write(os.path.basename(path))
+    return dest
+
+
+def _make_writable(folder):
+    for root, dirs, files in os.walk(folder):
+        for name in dirs + files:
+            p = os.path.join(root, name)
+            if not os.path.islink(p):
+                os.chmod(p, os.stat(p).st_mode | 0o200 | (0o100 if name in dirs else 0))
+    os.chmod(folder, os.stat(folder).st_mode | 0o700)
+
+
+def _copy_into(app, item, path):
+    """Copy a picked folder's contents, or a picked file, into the
+    recomp's own "into" folder."""
+    dest = os.path.join(install_dir(app), item["into"])
+    os.makedirs(dest, exist_ok=True)
+    if os.path.isdir(path):
+        shutil.copytree(path, dest, dirs_exist_ok=True)
+        return dest
+    target = os.path.join(dest, os.path.basename(path))
+    if not os.path.exists(target) or os.path.getsize(target) != os.path.getsize(path):
+        shutil.copy(path, target)
+    return target
+
+
+def _unpack_archive(app, item, path):
     exts, _f, _d = input_kinds(item)
     ext = os.path.splitext(path)[1].lower()
     if not archives.is_archive(path) or ext in exts:

@@ -7168,10 +7168,17 @@ def _start_recomp_job(app, picked):
             for iid, path in picked.items():
                 item = items[iid]
                 _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
-                kept[iid] = recomps.keep_input(app, item, path)
-                ok, message = recomps.check_input(app, item, kept[iid])
+                def on_progress(done, total, name=os.path.basename(path)):
+                    _recomp_job_update(app_id, step=f"Taking the files out of {name} ({done * 100 // total}%)")
+
+                ok, message = recomps.check_input(app, item, path)
+                if ok and archives.is_archive(path) and message.startswith("Archive"):
+                    # An archive is checked on what it unpacks to.
+                    unpacked = recomps.keep_input(app, item, path, on_progress)
+                    ok, message = recomps.check_input(app, item, unpacked)
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
+                kept[iid] = recomps.keep_input(app, item, path, on_progress)
             if (app.get("launcher") or {}).get("prepare"):
                 _recomp_job_update(app_id, step=app["launcher"]["prepare"].get("label") or "Setting up the game")
                 label = app["launcher"]["prepare"].get("label") or "Setting up the game"
