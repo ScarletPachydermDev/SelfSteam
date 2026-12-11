@@ -234,6 +234,28 @@ def easy_setup_games():
     return games
 
 
+def collection_games(app):
+    """The games of a collection (one download, several games, each
+    with its own inputs and start arguments), or [] for a single game."""
+    games = (app.get("launcher") or {}).get("games") or []
+    games = [g for g in games if isinstance(g, dict) and g.get("id")]
+    return games if len(games) > 1 else []
+
+
+def per_game_inputs(app):
+    """Ids of inputs that belong to a collection's games: each is needed
+    only for the games listing it, not for the whole recomp."""
+    return {iid for g in collection_games(app) for iid in (g.get("inputs") or [])}
+
+
+def ready_games(app, picked):
+    """The collection games whose required inputs are all picked."""
+    optional = {i.get("id", "game") for i in inputs(app) if i.get("optional")}
+    have = {k for k, v in picked.items() if v and os.path.exists(v)}
+    return [g for g in collection_games(app)
+            if all(i in have or i in optional for i in (g.get("inputs") or []))]
+
+
 def shown_inputs(app):
     """The inputs the page asks for, required ones first."""
     items = [i for i in inputs(app) if not i.get("shared") and i.get("role", "game") in _INPUT_ROLES]
@@ -673,12 +695,14 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
         raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
 
 
-def shortcut_parts(app, dest, picked):
-    """(target, start_dir, launch_options) from the recomp's start block."""
+def shortcut_parts(app, dest, picked, game=None):
+    """(target, start_dir, launch_options) from the recomp's start block;
+    for one game of a collection, with that game's own arguments added
+    so the shortcut starts it directly."""
     start = app["launcher"]["start"]
     values = _values(app, dest, picked)
     program = _program(app, dest, start["program"], values)
-    args = [_quote(a) for a in _args(start.get("args"), values)]
+    args = [_quote(a) for a in _args(list(start.get("args") or []) + list((game or {}).get("args") or []), values)]
     # RecompLauncher sets these at every launch, and some recomps find
     # their prepared files only through RECOMPLAUNCHER_DATA.
     env_vars = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}

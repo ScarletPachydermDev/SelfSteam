@@ -7387,6 +7387,7 @@ def _rd_inputs_html(state, app, picked):
     ones are lists like the Emulators tab's DLC & Updates. Returns
     (html, every input picked is ok and every required one is given)."""
     out, all_ok = [], True
+    per_game = recomps.per_game_inputs(app)
     required = [i for i in recomps.shown_inputs(app) if not i.get("optional")]
     pending = [i.get("id", "game") for i in required
                if not (picked.get(i.get("id", "game")) and os.path.exists(picked[i.get("id", "game")]))]
@@ -7401,8 +7402,9 @@ def _rd_inputs_html(state, app, picked):
             continue
         path = picked.get(iid)
         title = html.escape(_rd_title(item))
+        star = "" if iid in per_game else ' <span class="required-asterisk">*</span>'
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{title}">'
-                      f'{title} <span class="required-asterisk">*</span></span>')
+                      f'{title}{star}</span>')
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
@@ -7417,7 +7419,8 @@ def _rd_inputs_html(state, app, picked):
     {_rd_check_line(ok, message)}
   </div>""")
             continue
-        all_ok = False
+        if iid not in per_game:  # in a collection, each game needs only its own
+            all_ok = False
         dom = f"rd-{iid}-source"
         if iid != open_id:
             href = _rd_url(state, picked, rd_pick=iid, rd_dir="")
@@ -7446,9 +7449,27 @@ def _rd_left_html(state, games, reports, app, picked):
     if app:
         inputs_html, ready = _rd_inputs_html(state, app, picked)
         parts.append(inputs_html)
+        collection = recomps.collection_games(app)
+        if collection:
+            # One shortcut per game whose discs are picked.
+            ready_ids = {g["id"] for g in recomps.ready_games(app, picked)}
+            ready = ready and bool(ready_ids)
+            titles = {i.get("id", "game"): _rd_title(i, i.get("id", "")) for i in recomps.inputs(app)}
+            rows = []
+            for g in collection:
+                if g["id"] in ready_ids:
+                    rows.append(f'<li><b>{html.escape(g.get("name") or g["id"])}</b> &#10003;</li>')
+                else:
+                    needs = ", ".join(titles.get(i, i) for i in (g.get("inputs") or []) if not picked.get(i))
+                    rows.append(f'<li>{html.escape(g.get("name") or g["id"])} <span style="opacity:0.75">(needs {html.escape(needs)})</span></li>')
+            parts.append(f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>A collection: each game gets its own '
+                         f'shortcut, for the games whose files you pick.<ul class="rd-hint-list">{"".join(rows)}</ul></div></div>')
         # The shortcut is named after the game, not the project.
         name = app.get("game") or app.get("name") or app["id"]
-        parts.append(f"""<div class="selfsteam-spacer"></div>
+        if collection:
+            parts.append('<div class="selfsteam-spacer"></div>')
+        else:
+            parts.append(f"""<div class="selfsteam-spacer"></div>
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
     <div class="field-with-clear">
@@ -7458,7 +7479,9 @@ def _rd_left_html(state, games, reports, app, picked):
     </div>
   </div>""")
     if app and ready:
-        button = '<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">Create Steam Shortcut</button>'
+        count = len(recomps.ready_games(app, picked))
+        label = f"Create {count} Steam Shortcuts" if count > 1 else "Create Steam Shortcut"
+        button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
     else:
         button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
                   f'{"Pick your game files" if app else "Pick a game"}</button>')
@@ -7683,12 +7706,33 @@ def _start_recomp_job(app, picked, name, art_urls):
                     _recomp_job_update(app_id, line=line)
 
                 recomps.prepare(app, dest, kept, on_line=on_line)
-            _recomp_job_update(app_id, step="Downloading artwork")
-            target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept)
-            selections = {k: {"url": v} for k, v in art_urls.items() if v}
-            asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
             compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
-            pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
+            selections = {k: {"url": v} for k, v in art_urls.items() if v}
+            collection = recomps.ready_games(app, picked)
+            if not collection:
+                _recomp_job_update(app_id, step="Downloading artwork")
+                target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept)
+                asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
+                pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
+            for game in collection:
+                # A collection: one shortcut per game, starting it directly,
+                # with that game's own SGDB artwork (the page's picks are
+                # for the collection, so they are only the fallback).
+                game_name = game.get("name") or game["id"]
+                _recomp_job_update(app_id, step=f"Artwork for {game_name}")
+                own = {}
+                try:
+                    matches = _resolve_matches(game_name, service_resolver.Resolved(name=game_name))
+                    if matches and matches[0].get("id") is not None:
+                        for basename, found in _fetch_candidates(matches[0]["id"]).items():
+                            if found:
+                                own[basename] = {"url": found[0]["url"]}
+                except Exception:  # noqa: BLE001 -- the fallback art is used
+                    pass
+                target, start_dir, launch_options = recomps.shortcut_parts(app, dest, kept, game=game)
+                asset_paths = create_webapp.download_selected_assets(
+                    create_webapp.slugify(game_name), {**selections, **own})
+                pending_queue.add_custom(game_name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
             _recomp_job_update(app_id, running=False, done=True, step="Done")
         except Exception as e:  # noqa: BLE001 -- shown on the Create button
             _recomp_job_update(app_id, running=False, done=True, error=str(e))
@@ -8493,8 +8537,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "SelfSteam cannot set this one up"})
                 return
             picked = _rd_picked(app, params)
+            per_game = recomps.per_game_inputs(app)
             missing = [i.get("label") or i.get("id") for i in recomps.shown_inputs(app)
-                       if not i.get("optional") and not os.path.exists(picked.get(i.get("id", "game"), ""))]
+                       if not i.get("optional") and i.get("id", "game") not in per_game
+                       and not os.path.exists(picked.get(i.get("id", "game"), ""))]
+            if recomps.collection_games(app) and not recomps.ready_games(app, picked):
+                missing.append("the files of at least one game")
             if missing:
                 self._send_json({"ok": False, "error": f"Still to pick: {', '.join(missing)}"})
                 return
