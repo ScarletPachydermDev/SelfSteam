@@ -717,7 +717,11 @@ def shortcut_parts(app, dest, picked, game=None):
     start = app["launcher"]["start"]
     values = _values(app, dest, picked)
     program = _program(app, dest, start["program"], values)
-    args = [_quote(a) for a in _args(list(start.get("args") or []) + list((game or {}).get("args") or []), values)]
+    # A whole collection starts with no arguments: its own launcher's
+    # game menu then opens (the start args, like --play, go straight
+    # into a game).
+    base = [] if (collection_games(app) and not game) else list(start.get("args") or [])
+    args = [_quote(a) for a in _args(base + list((game or {}).get("args") or []), values)]
     # RecompLauncher sets these at every launch, and some recomps find
     # their prepared files only through RECOMPLAUNCHER_DATA.
     env_vars = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
