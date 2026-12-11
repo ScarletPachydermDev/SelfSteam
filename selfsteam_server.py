@@ -7378,6 +7378,7 @@ def _rd_left_html(state, games, reports, app, picked):
     <div class="field-with-clear">
       <img class="name-field-icon" src="/vendor/name-field-wand.webp" alt="">
       <input type="text" name="rd_match_name" id="rd-name-field" form="{_ADD_FORM_ID}" value="{html.escape(name, quote=True)}" placeholder="Shortcut name">
+      <a href="javascript:void(0)" class="field-clear-btn" title="Clear name" onclick="var f=document.getElementById('rd-name-field'); f.value=''; f.focus()">&#10005;</a>
     </div>
   </div>""")
     if app and ready:
