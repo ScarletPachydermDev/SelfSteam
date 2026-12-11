@@ -422,15 +422,24 @@ def check_input(app, item, path):
         return False, "Not the file this recomp needs (its checksum differs)"
     size = os.path.getsize(path)
     dumps = item.get("dumps") or []
+    # A SNES copier header (512 bytes before the game) is not part of
+    # the dump: checked without it, as the recomps themselves do.
+    skip = 512 if app.get("origin") == "snes" and size % 1024 == 512 else 0
+    size -= skip
     if dumps and any(d.get("size") == size for d in dumps):
         crc = 0
         with open(path, "rb") as f:
+            f.seek(skip)
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 crc = zlib.crc32(chunk, crc)
         crc_hex = f"{crc:08x}"
         for d in dumps:
             if d.get("size") == size and str(d.get("crc32", "")).lower() == crc_hex:
                 return True, f"Verified: {d.get('name', 'known dump')}"
+        # Right size, wrong contents: another revision, a hack or a bad
+        # dump, which these recomps refuse.
+        names = ", ".join(d.get("name", "?") for d in dumps)
+        return False, f"Not the copy this recomp needs ({names}): another revision, region or a modified dump"
     check = item.get("check") or {}
     ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
     if ids and app.get("origin") == "n64" and ext != ".zip":
