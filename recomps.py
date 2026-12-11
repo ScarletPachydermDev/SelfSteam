@@ -194,8 +194,8 @@ def unsupported_reason(app):
     launcher = app.get("launcher") or {}
     if platform(app) is None:
         return "No Linux or Windows build"
-    if launcher.get("prepare") and platform(app) != "linux":
-        return "Needs a setup step on Windows"
+    if launcher.get("prepare") and platform(app) == "windows" and not proton_path():
+        return "Needs Proton for its setup step"
     items = inputs(app)
     if not items:
         return "No game copy described"
@@ -639,7 +639,35 @@ def _values(app, dest, picked):
     }
     for input_id, path in picked.items():
         values[f"input:{input_id}"] = path
+    if "game" in picked:
+        values["game"] = picked["game"]
     return values
+
+
+def _windows_path(path):
+    """A Linux path as a Windows program under Proton sees it (Z: is /)."""
+    return "Z:" + path.replace("/", "\\") if path.startswith("/") else path
+
+
+def _windows_values(values):
+    return {k: _windows_path(v) for k, v in values.items()}
+
+
+def proton_path():
+    """Proton Experimental's proton script on the host (the same Proton
+    Windows recomp shortcuts get), else the newest numbered Proton."""
+    common = os.path.expanduser("~/.local/share/Steam/steamapps/common")
+    try:
+        names = os.listdir(common)
+    except OSError:
+        return None
+    numbered = sorted((n for n in names if re.fullmatch(r"Proton \d+(\.\d+)?", n)),
+                      key=lambda n: float(n.split()[1]), reverse=True)
+    for name in ["Proton - Experimental", *numbered]:
+        path = os.path.join(common, name, "proton")
+        if os.path.isfile(path):
+            return path
+    return None
 
 
 def _program(app, dest, programs, values):
@@ -647,7 +675,7 @@ def _program(app, dest, programs, values):
     for candidate in programs:
         for base in (dest, os.path.join(dest, "usr", "bin")):
             path = os.path.join(base, _fill(candidate, values))
-            if os.path.isfile(path) and path.lower().endswith(".exe") == want_exe:
+            if os.path.isfile(path) and path.lower().endswith((".exe", ".cmd", ".bat")) == want_exe:
                 if not want_exe:
                     os.chmod(path, os.stat(path).st_mode | 0o111)
                 return path
@@ -683,18 +711,34 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
         on_line("Already set up, skipping the setup step")
         return
     program = _program(app, dest, step["program"], values)
-    args = _args(step.get("args"), values)
+    windows = platform(app) == "windows"
+    # A Windows setup tool runs through Proton and sees paths as Z:\...
+    arg_values = _windows_values(values) if windows else values
+    os_name = "windows" if windows else "linux"
+    args = _args(step.get("args"), arg_values)
     for option in step.get("options") or []:
-        if option.get("required") and option.get("os") in (None, "linux", ["linux"]):
-            args += _args(option.get("args"), values)
+        if option.get("required") and option.get("os") in (None, os_name, [os_name]):
+            args += _args(option.get("args"), arg_values)
     # Some setup steps open a window (shaders are built on the GPU):
     # the session's own display, as SelfSteam's splash screen uses.
-    env = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"],
+    env = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": arg_values["data"],
            "DISPLAY": ":0", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
-    env.update({k: _fill(str(v), values) for k, v in (step.get("env") or {}).items()})
+    env.update({k: _fill(str(v), arg_values) for k, v in (step.get("env") or {}).items()})
+    command = [program, *args]
+    if windows:
+        proton = proton_path()
+        if not proton:
+            raise RuntimeError("Its setup step is a Windows program, and Proton is not installed in Steam")
+        # Its own prefix beside the install: everything the tool writes
+        # goes to the paths it is given, not into the prefix.
+        compat = os.path.join(dest, "proton-setup")
+        os.makedirs(compat, exist_ok=True)
+        env.update({"STEAM_COMPAT_DATA_PATH": compat,
+                    "STEAM_COMPAT_CLIENT_INSTALL_PATH": os.path.expanduser("~/.local/share/Steam")})
+        command = [proton, "waitforexitandrun", *command]
     # Through the host, not this sandbox: AppImages need the host's FUSE
     # and the recomp was built against the host's libraries.
-    argv = host_exec.wrap_with_env(["env", "-C", dest, program, *args], env)
+    argv = host_exec.wrap_with_env(["env", "-C", dest, *command], env)
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, text=True, errors="replace", cwd=dest,
                             env={**os.environ, **env})
@@ -721,6 +765,8 @@ def shortcut_parts(app, dest, picked, game=None):
     # game menu then opens (the start args, like --play, go straight
     # into a game).
     base = [] if (collection_games(app) and not game) else list(start.get("args") or [])
+    if platform(app) == "windows":
+        values = _windows_values(values)
     args = [_quote(a) for a in _args(base + list((game or {}).get("args") or []), values)]
     # RecompLauncher sets these at every launch, and some recomps find
     # their prepared files only through RECOMPLAUNCHER_DATA.
