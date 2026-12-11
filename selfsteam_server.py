@@ -7315,7 +7315,8 @@ def _rd_title(item, fallback="Select file"):
     """The recomp's own short name for an input ("Your Angry Birds
     Trilogy disc image"), or a plain fallback when its label is a long
     sentence."""
-    label = (item.get("label") or "").strip().rstrip(".")
+    label = re.sub(r"^your\s+", "", (item.get("label") or "").strip().rstrip("."), flags=re.I)
+    label = label[:1].upper() + label[1:]
     return label if label and len(label) <= 60 else fallback
 
 
