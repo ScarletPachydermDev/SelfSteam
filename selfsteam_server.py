@@ -7191,6 +7191,14 @@ def _rd_game_img(g):
     return '<span class="apps-card-icon" style="background:transparent"></span>'
 
 
+def _rd_shortcut_name(app):
+    """A game is named after the original game; a collection (several
+    games in one launcher) after the project."""
+    if recomps.collection_games(app):
+        return app.get("name") or app["id"]
+    return app.get("game") or app.get("name") or app["id"]
+
+
 def _rd_game_html(state, games, reports):
     """Same dropdown as the console picker: RL's icon, the project's
     name, the original game underneath, and the report on the right."""
@@ -7462,7 +7470,7 @@ def _rd_left_html(state, games, reports, app, picked):
             ready_ids = {g["id"] for g in recomps.ready_games(app, picked)}
             ready = ready and bool(ready_ids)
         # The shortcut is named after the game, not the project.
-        name = app.get("game") or app.get("name") or app["id"]
+        name = _rd_shortcut_name(app)
         parts.append(f"""<div class="selfsteam-spacer"></div>
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
@@ -7487,7 +7495,7 @@ def _rd_left_html(state, games, reports, app, picked):
 
 def _rd_middle_html(state, picked, matches, app):
     term = state.get("rd_sgdb_q") or ("" if state.get("rd_sgdb_cleared") else
-                                      (matches[0]["name"] if matches else (app.get("game") or app.get("name") or "") if app else ""))
+                                      (matches[0]["name"] if matches else _rd_shortcut_name(app) if app else ""))
     hidden = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v, quote=True)}">'
                      for k, v in state.items() if v and k not in ("rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"))
     hidden += "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
@@ -7607,7 +7615,7 @@ def render_rnd(params):
         right = _ra_loading_artwork_html()
     else:
         if app:
-            name = app.get("game") or app.get("name") or app["id"]
+            name = _rd_shortcut_name(app)
             matches = _resolve_matches(name, service_resolver.Resolved(name=name), state.get("rd_sgdb_q"))
             if matches and matches[0].get("id") is not None:
                 candidates = _fetch_candidates(matches[0]["id"])
@@ -8520,7 +8528,7 @@ class Handler(BaseHTTPRequestHandler):
             if missing:
                 self._send_json({"ok": False, "error": f"Still to pick: {', '.join(missing)}"})
                 return
-            name = (params.get("rd_match_name") or [""])[0].strip() or app.get("game") or app.get("name") or app["id"]
+            name = (params.get("rd_match_name") or [""])[0].strip() or _rd_shortcut_name(app)
             art = {basename: (params.get(f"artwork_rd_{basename}") or [""])[0] for basename in _RD_ART_FIELDS}
             _start_recomp_job(app, picked, name, art)
             self._send_json({"ok": True, "id": app["id"]})
