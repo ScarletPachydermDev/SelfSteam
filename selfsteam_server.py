@@ -7163,7 +7163,8 @@ def _rd_game_html(state, games, reports):
                     f'style="text-decoration:none;color:inherit">{_rd_game_img(g)}{text(g)}{status(g)}</a>')
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
     if current:
-        trigger = _rd_game_img(current) + text(current) + status(current)
+        # Picked: icon and name only, like the Emulators tab's picker.
+        trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
