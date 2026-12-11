@@ -7309,7 +7309,8 @@ def _rd_left_html(state, games, reports, app, picked):
     if app:
         inputs_html, ready = _rd_inputs_html(state, app, picked)
         parts.append(inputs_html)
-        name = app.get("name") or app["id"]
+        # The shortcut is named after the game, not the project.
+        name = app.get("game") or app.get("name") or app["id"]
         parts.append(f"""<div class="selfsteam-spacer"></div>
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
@@ -8347,7 +8348,7 @@ class Handler(BaseHTTPRequestHandler):
             if missing:
                 self._send_json({"ok": False, "error": f"Still to pick: {', '.join(missing)}"})
                 return
-            name = (params.get("rd_match_name") or [""])[0].strip() or app.get("name") or app["id"]
+            name = (params.get("rd_match_name") or [""])[0].strip() or app.get("game") or app.get("name") or app["id"]
             art = {basename: (params.get(f"artwork_rd_{basename}") or [""])[0] for basename in _RD_ART_FIELDS}
             _start_recomp_job(app, picked, name, art)
             self._send_json({"ok": True, "id": app["id"]})

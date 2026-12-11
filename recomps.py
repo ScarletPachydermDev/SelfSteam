@@ -280,6 +280,17 @@ def _code_region(app, code):
     return _DISC_REGIONS.get(code.upper()[:4])
 
 
+_REGION_WORDS = {"usa": "USA", "us": "USA", "ntsc-u": "USA", "north american": "USA",
+                 "europe": "Europe", "european": "Europe", "pal": "Europe",
+                 "japan": "Japan", "japanese": "Japan", "ntsc-j": "Japan"}
+
+
+def _label_region(item):
+    """The region a recomp's own input label names ("USA release"), if one."""
+    m = re.search(r"\b(USA|US|NTSC-U|North American|Europe|European|PAL|Japan|Japanese|NTSC-J)\b", item.get("label") or "")
+    return _REGION_WORDS[m.group(1).lower()] if m else ""
+
+
 def expected_copy(app, item):
     """What copy this input wants, for the page to show before picking:
     the exact dumps (their names carry region and version), else the
@@ -296,6 +307,10 @@ def expected_copy(app, item):
             if isinstance(value, str) and re.match(r"^[A-Z]{4}[_-]\d{3}\.?\d{2}$", value):
                 ids = [value]
                 break
+    if not ids:
+        region = _label_region(item)
+        game = app.get("game") or ""
+        return [f"{game} ({region})" if game else region] if region else []
     if ids:
         out = []
         for code in ids:
@@ -317,6 +332,13 @@ def check_input(app, item, path):
         missing = _missing_contents(item, path)
         if missing:
             return False, f"This folder has no {', '.join(missing)}: not the right game files"
+        want = _label_region(item)
+        xbe = next((os.path.join(path, n) for n in os.listdir(path) if n.lower() == "default.xbe"), None)
+        if want and xbe:
+            with open(xbe, "rb") as f:
+                found = xdvdfs.xbe_region(f.read(1 << 20))
+            if found and want not in found:
+                return False, f"These files are the {'/'.join(found)} release; this recomp needs the {want} one"
         return True, "Folder picked"
     if not takes_file:
         return False, "Expects a folder"
@@ -324,6 +346,10 @@ def check_input(app, item, path):
     if item.get("extract") == "xdvdfs" and os.path.isfile(path):
         if not xdvdfs.is_xdvdfs(path):
             return False, "Not an Xbox disc image"
+        want = _label_region(item)
+        found = xdvdfs.xbe_region(xdvdfs.read_file(path, "default.xbe") or b"")
+        if want and found and want not in found:
+            return False, f"This disc is the {'/'.join(found)} release; this recomp needs the {want} one"
         return True, "Xbox disc image: its files are taken out when you click Create"
     if item.get("extract") == "iso9660" and os.path.isfile(path):
         return True, "Disc image: its files are taken out when you click Create"

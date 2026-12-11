@@ -22,6 +22,8 @@ _PARTITION_OFFSETS = (0, 0x18300000, 0xFD90000, 0x2080000)
 #   is_xdvdfs(path) -- whether a disc image holds an XDVDFS game partition.
 #   list_files(path) -- every file path inside, with sizes.
 #   extract(path, dest, on_progress) -- unpacks every file into dest.
+#   read_file(path, name) -- one top-level file's bytes, found case-insensitively.
+#   xbe_region(data) -- the region names an XBE's certificate allows.
 
 
 def _partition(f):
@@ -108,3 +110,35 @@ def extract(path, dest, on_progress=lambda _done, _total: None):
                     remaining -= len(chunk)
                     done += len(chunk)
                     on_progress(done, total)
+
+
+def read_file(path, name, limit=1 << 20):
+    """The first `limit` bytes of a root-level file, or None."""
+    with open(path, "rb") as f:
+        part = _partition(f)
+        if not part:
+            return None
+        offset, root_sector, root_size = part
+        for rel, start, length, is_dir in _walk(f, offset, root_sector, root_size):
+            if not is_dir and rel.lower() == name.lower():
+                f.seek(offset + start * SECTOR)
+                return f.read(min(length, limit))
+    return None
+
+
+# Certificate "game region" flags.
+_XBE_REGIONS = {1: "USA", 2: "Japan", 4: "Europe"}
+
+
+def xbe_region(data):
+    """Region names from an XBE header (base address at 0x104, the
+    certificate's address at 0x118, its region flags at +0xA0)."""
+    if not data or len(data) < 0x120 or data[:4] != b"XBEH":
+        return []
+    base, = struct.unpack_from("<I", data, 0x104)
+    cert, = struct.unpack_from("<I", data, 0x118)
+    at = cert - base + 0xA0
+    if not 0 <= at <= len(data) - 4:
+        return []
+    flags, = struct.unpack_from("<I", data, at)
+    return [n for bit, n in _XBE_REGIONS.items() if flags & bit]
