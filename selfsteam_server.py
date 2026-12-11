@@ -275,6 +275,17 @@ ARTWORK_CATEGORIES = [
 
 PAGE_HEAD = """<!doctype html>
 <html><head><meta charset="utf-8">
+<script>
+// Dark mode is applied by Dark Reader at the end of the page, so every
+// real navigation would flash white first. When it's on, paint the page
+// dark at once and keep the content hidden until Dark Reader has run
+// (PAGE_TAIL removes the class; the timeout is a safety net).
+if (localStorage.getItem("selfsteam-dark-mode") === "1") {
+  document.documentElement.className += " ss-dark-pending";
+  setTimeout(function () { document.documentElement.classList.remove("ss-dark-pending"); }, 1500);
+}
+</script>
+<style>html.ss-dark-pending { background: #181a1b; } html.ss-dark-pending body { visibility: hidden; }</style>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SelfSteam</title>
 <link rel="icon" type="image/png" href="/vendor/favicon.png">
@@ -1218,8 +1229,8 @@ PAGE_TAIL = """</main>
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
       + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
-  }); btn.innerHTML = SUN_SVG; };
-  var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; };
+  }); btn.innerHTML = SUN_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
+  var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
   btn.addEventListener("click", function () {
     if (localStorage.getItem(KEY) === "1") {
