@@ -7474,7 +7474,9 @@ def render_rnd(params):
 .rd-row-selected { font-weight: 700; }
 .rd-hint { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.95rem; color: var(--text-dim); }
 .rd-hint b { color: var(--text); }
-.rd-hint { align-items: flex-start; }
+.rd-hint { align-items: flex-start; background: #e8f1fd; border: 1px solid #b6d2f7; border-left: 4px solid #1e88e5;
+  border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
+.rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .rd-hint-list li { margin: 0.1rem 0; }
 .rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
