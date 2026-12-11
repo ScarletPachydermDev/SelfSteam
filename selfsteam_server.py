@@ -7240,8 +7240,8 @@ def _rd_inputs_html(state, app, picked):
         iid = item.get("id", "game")
         path = picked.get(iid)
         label = "Select file"
-        hint = (f'<div class="rd-hint" style="font-size:0.8rem;color:var(--text-dim);margin-top:0.4rem">'
-                f'Expects: {html.escape(_rd_expected_text(app, item))}</div>')
+        hint = (f'<div class="rd-hint"><span class="rd-hint-i">i</span>'
+                f'<span>Expects: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
         star = "" if item.get("optional") else ' <span class="required-asterisk">*</span>'
         optional = ' <span style="color:var(--text-dim);font-weight:400">(optional)</span>' if item.get("optional") else ""
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" '
@@ -7429,6 +7429,10 @@ def render_rnd(params):
 .rd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: 0.9rem; }
 .rd-row:hover, .rd-row:focus { background: rgba(126,87,194,0.12); }
 .rd-row-selected { font-weight: 700; }
+.rd-hint { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.95rem; color: var(--text-dim); }
+.rd-hint b { color: var(--text); }
+.rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
+  display: inline-flex; align-items: center; justify-content: center; font: italic 700 0.75rem/1 Georgia, serif; }
 .rd-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wordmark logos need more width than a square; white ones are shown
    black on the light page (Dark Reader's own css below undoes it). */
