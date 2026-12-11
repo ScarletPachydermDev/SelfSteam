@@ -326,7 +326,7 @@ def expected_copy(app, item):
         # An exact file: its name, from the path the recomp's help gives.
         m = re.search(r"[\w.-]+(?:/[\w.-]+)+", item.get("help") or "")
         if m:
-            return [f"{m.group(0).rsplit('/', 1)[-1]} (checksum verified)"]
+            return [f"{m.group(0).rsplit('/', 1)[-1].rstrip('.')} (checksum verified)"]
     check = item.get("check") or {}
     ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
     if not ids:
