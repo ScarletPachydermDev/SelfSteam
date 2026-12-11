@@ -2772,7 +2772,12 @@ def _end_archive_batch():
     for archive in dict.fromkeys(items):
         try:
             if os.path.isfile(archive):
-                archives.trash(archive, _HOME_DIR)
+                # An upload is SelfSteam's own copy: gone for good. One
+                # picked in the player's own folders goes to the bin.
+                if archive.startswith(os.path.join(_RA_UPLOAD_DIR, "")):
+                    os.remove(archive)
+                else:
+                    archives.trash(archive, _HOME_DIR)
         except OSError as e:
             print(f"Could not move {archive} to the rubbish bin: {e}", flush=True)
 
@@ -6588,6 +6593,56 @@ def _as_nsp(path):
     return path
 
 
+def _is_upload(path):
+    return bool(path) and os.path.realpath(path).startswith(os.path.join(os.path.realpath(_RA_UPLOAD_DIR), ""))
+
+
+def _extras_manifest(romfile):
+    return romfile + ".selfsteam-extras.json"
+
+
+def _note_uploaded_extras(romfile, written, originals):
+    """Companion files copied beside an uploaded ROM are noted beside it,
+    so removing the shortcut with its files takes them too; their
+    uploaded originals are not needed once copied."""
+    if _is_upload(romfile):
+        try:
+            with open(_extras_manifest(romfile), "w") as f:
+                json.dump(written, f)
+        except OSError:
+            pass
+    for path in originals:
+        if _is_upload(path) and path not in written and os.path.isfile(path):
+            os.remove(path)
+
+
+def _uploaded_files_of(shortcut):
+    """Everything uploaded that belongs to this shortcut besides its ROM:
+    companion files noted beside an uploaded ROM, and DLC and updates
+    still registered for it that were uploaded. Looked up while the
+    shortcut still exists."""
+    found = []
+    romfile = shortcut.get("ra_romfile") or shortcut.get("em_romfile")
+    if romfile and _is_upload(romfile):
+        try:
+            with open(_extras_manifest(romfile)) as f:
+                found += [p for p in json.load(f) if _is_upload(p)]
+        except (OSError, ValueError):
+            pass
+        found.append(_extras_manifest(romfile))
+    emulator = shortcut.get("em_emulator")
+    if romfile and emulator in _DLC_UPDATE_EMULATORS:
+        try:
+            seeded = _em_dlc_seed_state({"em_emulator": emulator, "em_romfile": os.path.relpath(romfile, _RA_ROOT)})
+            for rel in _em_dlc_paths_list(seeded):
+                path = _ra_safe_join(rel)
+                if path and _is_upload(path):
+                    found.append(path)
+        except Exception:  # noqa: BLE001 -- nothing found means nothing extra deleted
+            pass
+    return found
+
+
 def _remove_recomp_files(appid):
     """A recomp shortcut's removal takes the recomp's own folder (its
     release, unpacked or extracted games and setup output) and anything
@@ -6619,6 +6674,9 @@ def _run_commit_in_background(items, label):
                 romfile = item.get("romfile")
                 if romfile and os.path.isfile(romfile):
                     os.remove(romfile)
+                for extra in item.get("extra_files") or []:
+                    if _is_upload(extra) and os.path.isfile(extra):
+                        os.remove(extra)
                 # A ROM unpacked to SelfSteam's own folder, because its
                 # archive sat on a drive that could not be written: take
                 # the rest of what that archive unpacked to as well.
@@ -8673,6 +8731,7 @@ class Handler(BaseHTTPRequestHandler):
                     if match:
                         romfile = match.get("ra_romfile") or match.get("em_romfile")
                 recomp_files = bool(delete_file and match and match.get("recomp"))
+                extra_files = _uploaded_files_of(match) if (delete_file and match) else []
                 # shadPS4's own extraction/DLC/update-merge state lives
                 # entirely outside shortcuts.vdf, unlike a plain ra_
                 # romfile/em_romfile -- resolved unconditionally (not
@@ -8692,7 +8751,7 @@ class Handler(BaseHTTPRequestHandler):
                             shadps4_base_title_id = None
                 pending_queue.add_removal(
                     appid, name, romfile=romfile, shadps4_base_title_id=shadps4_base_title_id,
-                    recomp_files=recomp_files,
+                    recomp_files=recomp_files, extra_files=extra_files,
                 )
             self._redirect("/")
             return
@@ -9197,7 +9256,8 @@ class Handler(BaseHTTPRequestHandler):
                 title_id_base = nsp_metadata.read_title_id(romfile_abs, header_key).title_id_base
                 standalone_emulators.install_nextendo_shader_cache(title_id_base, em_extra_abs)
             elif em_extra_abs:
-                standalone_emulators.install_extra_files(romfile_abs, em_extra_abs)
+                written = standalone_emulators.install_extra_files(romfile_abs, em_extra_abs)
+                _note_uploaded_extras(romfile_abs, written, em_extra_abs)
             for prefix, bios_abs in em_bios_slot_files.items():
                 standalone_emulators.install_bios_slot(em_emulator, prefix, bios_abs)
 

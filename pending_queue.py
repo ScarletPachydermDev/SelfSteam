@@ -91,7 +91,7 @@ def add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool
         _save(items)
 
 
-def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_files=False):
+def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_files=False, extra_files=None):
     # Removals are batchable the same way additions are -- someone
     # cleaning up several old shortcuts shouldn't need a separate Steam
     # restart per deletion any more than someone adding several new
@@ -117,6 +117,7 @@ def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_fi
             "romfile": romfile,
             "shadps4_base_title_id": shadps4_base_title_id,
             "recomp_files": recomp_files,
+            "extra_files": list(extra_files or []),
             "queued_at": time.time(),
         })
         _save(items)
