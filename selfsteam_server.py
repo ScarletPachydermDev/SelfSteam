@@ -7218,6 +7218,11 @@ def _rd_game_html(state, games, reports):
     if current:
         # Picked: icon and name only, like the Emulators tab's picker.
         trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
+        # RL's page for it, on the right (a span: links can't sit in a button).
+        rl = f"https://recomplauncher.com/game/{current['id']}"
+        trigger += (f'<span role="link" tabindex="0" title="Open on RecompLauncher" '
+                    f'style="margin-left:auto;display:inline-flex;padding:0.2rem 0.35rem;opacity:0.7;cursor:pointer;font-size:1.05rem" '
+                    f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(rl), quote=True)},\'_blank\',\'noopener\')">&#8599;</span>')
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
