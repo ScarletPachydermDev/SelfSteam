@@ -7239,7 +7239,9 @@ def _rd_inputs_html(state, app, picked):
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
         path = picked.get(iid)
-        label = html.escape(_rd_expected_text(app, item))
+        label = "Select file"
+        hint = (f'<div class="rd-hint" style="font-size:0.8rem;color:var(--text-dim);margin-top:0.4rem">'
+                f'Expects: {html.escape(_rd_expected_text(app, item))}</div>')
         star = "" if item.get("optional") else ' <span class="required-asterisk">*</span>'
         optional = ' <span style="color:var(--text-dim);font-weight:400">(optional)</span>' if item.get("optional") else ""
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" '
@@ -7268,6 +7270,7 @@ def _rd_inputs_html(state, app, picked):
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
       <a href="{html.escape(_rd_url(state, picked, rd_pick=iid), quote=True)}" style="margin-left:auto;font-weight:400;font-size:0.85rem">Pick</a>
     </label>
+    {hint}
   </div>""")
             continue
         folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
@@ -7297,6 +7300,7 @@ def _rd_inputs_html(state, app, picked):
       {_rd_location_button(state, picked, iid, folder)}</div>
     <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
     </div>
+    {hint}
   </div>""")
     return "".join(out), all_ok
 
