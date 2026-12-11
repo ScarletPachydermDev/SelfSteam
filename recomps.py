@@ -230,6 +230,9 @@ _NOT_LINUX_IDS = {
     "virus-saturnrecomp",
     # Sets up fine, but Play hands the game to a PowerShell script.
     "rayman3-hd-recompiled",
+    # Prepare.cmd runs PowerShell (BioShock 2 is the same developer's kit).
+    "bioshock360productrelease",
+    "bioshock2360productrelease",
 }
 
 
