@@ -523,6 +523,8 @@ def expected_copy(app, item):
     if not ids:
         region = _label_region(item)
         game = app.get("game") or ""
+        if re.search(r"\b(bios|firmware|prod\.keys|update|dlc|voice pack|mod)\b", (item.get("label") or "")[:40], re.I):
+            return []  # not the game itself: its label says what it is
         return [f"{game} ({region})" if game else region] if region else []
     if ids:
         out = []

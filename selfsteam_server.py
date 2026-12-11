@@ -725,6 +725,13 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .tab-panel::-webkit-scrollbar-track { background: transparent; }
 .tab-panel::-webkit-scrollbar-thumb { background: var(--text-dim); border-radius: 4px; }
 .tab-panel-url { display: flex; }
+/* The Name field stays in view, right above Create Steam Shortcut, however
+   long the pickers above it get: it sticks to the bottom of whatever
+   scrolls. (The URL tab's own Name field sits near the top; left alone.) */
+.field-group:has(> .field-label[for$="-name-field"]:not([for="selfsteam-name-field"])) {
+  position: sticky; bottom: 0; z-index: 2; background: var(--card-bg);
+  padding-top: 0.5rem; margin-top: -0.5rem;
+}
 #tab-apps:target ~ .selfsteam-columns .tab-panels .tab-panel-url,
 #tab-retroarch:target ~ .selfsteam-columns .tab-panels .tab-panel-url,
 #tab-emulators:target ~ .selfsteam-columns .tab-panels .tab-panel-url { display: none; }
@@ -7344,7 +7351,8 @@ def _rd_expected_text(app, item):
     expected = recomps.expected_copy(app, item)
     if expected:
         return " or ".join(expected)
-    return item.get("label") or item.get("id") or "Game"
+    label = re.sub(r"^your\s+", "", (item.get("label") or "").strip(), flags=re.I)
+    return (label[:1].upper() + label[1:]) if label else (item.get("id") or "Game")
 
 
 def _rd_breadcrumbs(state, picked, pick, folder):
@@ -7436,6 +7444,12 @@ def _rd_title(item, fallback="Select file"):
     sentence."""
     label = re.sub(r"^your\s+", "", (item.get("label") or "").strip().rstrip("."), flags=re.I)
     label = label[:1].upper() + label[1:]
+    if len(label) > 60:
+        # A long label's first sentence often names it ("Sega Saturn BIOS
+        # (512 KB .bin). A Japanese one is recommended...").
+        first = label.split(". ", 1)[0]
+        if len(first) <= 40 and ":" not in first:
+            label = first
     return label if label and len(label) <= 60 else fallback
 
 
