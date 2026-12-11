@@ -8020,7 +8020,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                 item = items[iid]
 
                 def on_progress(done, total, name=os.path.basename(path)):
-                    _recomp_job_update(app_id, step=f"Taking the files out of {name} ({done * 100 // total}%)")
+                    _recomp_job_update(app_id, step=f"Extracting {name} ({done * 100 // total}%)")
 
                 _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
                 ok, message = recomps.check_input(app, item, path)
