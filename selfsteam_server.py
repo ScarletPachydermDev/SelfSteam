@@ -7657,7 +7657,8 @@ function selfsteamRdUploadMany(input) {
     if (!files.length) { if (last) location.href = last; return; }
     var data = new FormData();
     data.append("file", files.shift());
-    fetch(form.action + "&many=1", {method: "POST", body: data}).then(function (r) { last = r.url; next(); });
+    fetch(form.action + "&many=1", {method: "POST", body: data}).then(function (r) { return r.json(); })
+      .then(function (j) { last = j.url; next(); });
   };
   next();
 }
@@ -9852,7 +9853,11 @@ class Handler(BaseHTTPRequestHandler):
         dest_path = os.path.join(dest_dir, os.path.basename(filename) if filename else os.path.basename(tmp_path))
         os.replace(tmp_path, dest_path)
         picked = {**_rd_picked(app, params), slot: dest_dir if into_folder else dest_path}
-        self._redirect(_rd_url(state, picked, rd_pick="", rd_dir="", rd_source="upload"))
+        url = _rd_url(state, picked, rd_pick="", rd_dir="", rd_source="upload")
+        if params.get("many"):
+            self._send_json({"url": url})  # several files: the page moves on after the last
+            return
+        self._redirect(url)
 
     def _handle_em_upload(self):
         # Same streaming-upload approach as _handle_ra_upload -- see its

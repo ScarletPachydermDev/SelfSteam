@@ -417,6 +417,64 @@ def folder_contents(item):
     return found if len(found) > 1 else []
 
 
+def _name_parts(name):
+    """'Super Monaco GP (World) (En,Ja) (Rev A)' -> ('super monaco gp',
+    'world', 'Rev A'); the revision is None for a first release."""
+    title = name.split(" (", 1)[0].strip().lower()
+    tags = re.findall(r"\(([^)]*)\)", name)
+    rev = next((t for t in tags[1:] if re.fullmatch(r"Rev \w+|v\d+(\.\d+)*", t)), None)
+    return re.sub(r"\s+", " ", title), (tags[0] if tags else "").lower(), rev
+
+
+def _folder_names(path):
+    """No-Intro/Redump names of the game files in a folder, loose or in
+    a zip (from its own CRC32)."""
+    import zipfile
+    names = []
+    for entry in os.listdir(path):
+        full = os.path.join(path, entry)
+        if not os.path.isfile(full):
+            continue
+        crcs = []
+        try:
+            if entry.lower().endswith(".zip"):
+                with zipfile.ZipFile(full) as z:
+                    crcs = [f"{i.CRC:08x}" for i in z.infolist() if not i.is_dir()]
+            elif os.path.getsize(full) <= 64 << 20:
+                with open(full, "rb") as f:
+                    crcs = [f"{zlib.crc32(f.read()):08x}"]
+        except (OSError, zipfile.BadZipFile):
+            continue
+        names += [n for n in (_nointro().get(c) for c in crcs) if n]
+    return names
+
+
+def _folder_games_check(item, path):
+    """For a folder that must hold named games ("A (World)", "B (USA)"):
+    each one there, in that region and as its first release. None when
+    nothing can be said (no game recognised at all)."""
+    wanted = folder_contents(item)
+    if not wanted:
+        return None
+    found = [(n, _name_parts(n)) for n in _folder_names(path)]
+    if not found:
+        return None
+    problems = []
+    for want in wanted:
+        title, region, _rev = _name_parts(want)
+        same = [(n, p) for n, p in found if p[0] == title]
+        if any(region in p[1] and p[2] is None for _n, p in same):
+            continue
+        if same:
+            n, p = sorted(same, key=lambda x: region not in x[1][1])[0]
+            problems.append(f"{n.split(' (', 1)[0]} is the {version_label(n)} release; it needs {version_label(want + ' ')}")
+        else:
+            problems.append(f"No {want}")
+    if problems:
+        return False, "; ".join(problems)
+    return True, "Verified: " + ", ".join(wanted)
+
+
 def expected_copy(app, item):
     """What copy this input wants, for the page to show before picking:
     the exact dumps (their names carry region and version), else the
@@ -552,6 +610,9 @@ def check_input(app, item, path):
         missing = _missing_contents(item, path)
         if missing:
             return False, f"This folder has no {', '.join(missing)}: not the right game files"
+        verdict = _folder_games_check(item, path)
+        if verdict:
+            return verdict
         want = _label_region(item)
         xbe = next((os.path.join(path, n) for n in os.listdir(path) if n.lower() == "default.xbe"), None)
         if want and xbe:
