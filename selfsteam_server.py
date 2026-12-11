@@ -7428,6 +7428,7 @@ def _rd_inputs_html(state, app, picked):
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}</label>
     <div class="picker-list"><div class="dlc-added-list"><a href="{html.escape(href, quote=True)}" class="dlc-added-row dlc-add-row" title="Pick this file">+</a></div></div>
+    {_rd_hint(app, item)}
   </div>""")
             continue
         out.append(f"""
