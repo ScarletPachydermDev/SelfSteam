@@ -377,6 +377,39 @@ def expected_copy(app, item):
     return []
 
 
+def _zip_dump_check(app, item, path, exts):
+    dumps = item.get("dumps") or []
+    if not dumps or not path.lower().endswith(".zip"):
+        return None
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            members = [i for i in z.infolist() if not i.is_dir()
+                       and (not exts or os.path.splitext(i.filename)[1].lower() in exts)]
+            if len(members) != 1:
+                return None
+            info = members[0]
+            size, crc = info.file_size, f"{info.CRC:08x}"
+            if app.get("origin") == "snes" and size % 1024 == 512:
+                # A copier header: the CRC is over the game without it.
+                size -= 512
+                value = 0
+                with z.open(info) as f:
+                    f.read(512)
+                    for chunk in iter(lambda: f.read(1 << 20), b""):
+                        value = zlib.crc32(chunk, value)
+                crc = f"{value:08x}"
+    except (OSError, zipfile.BadZipFile):
+        return None
+    names = ", ".join(d.get("name", "?") for d in dumps)
+    for d in dumps:
+        if d.get("size") == size and str(d.get("crc32", "")).lower() == crc:
+            return True, f"Verified: {d.get('name', 'known dump')} (unpacked when you click Create)"
+    if any(d.get("size") == size for d in dumps):
+        return False, f"Not the copy this recomp needs ({names}): another revision, region or a modified dump"
+    return None
+
+
 def check_input(app, item, path):
     """(ok, message) for a picked file or folder. A copy matching a
     listed dump is verified. Without a dump match, a Nintendo 64
@@ -411,6 +444,11 @@ def check_input(app, item, path):
     if item.get("extract") == "iso9660" and os.path.isfile(path):
         return True, "Disc image: its files are taken out when you click Create"
     if archives.is_archive(path) and ext not in exts:
+        # A zip lists each file's size and CRC32: a listed dump can be
+        # checked now, without unpacking.
+        verdict = _zip_dump_check(app, item, path, exts)
+        if verdict:
+            return verdict
         return True, "Archive: unpacked and checked when you click Create"
     if exts and ext not in exts:
         return False, f"Wrong file type: expects {', '.join(exts)}"
