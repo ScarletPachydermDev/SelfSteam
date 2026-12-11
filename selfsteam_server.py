@@ -7634,14 +7634,18 @@ function selfsteamRdCreate(button) {
     if (el.name) data.set(el.name, el.value);
   });
   button.disabled = true;
-  button.textContent = "Starting…";
+  var busy = function (text) {
+    button.textContent = text;
+    button.insertAdjacentHTML("beforeend", '<span class="spinner"></span>');
+  };
+  busy("Starting");
   fetch("/recomps/add", {method: "POST", body: data}).then(function (r) { return r.json(); }).then(function (j) {
     if (!j.ok) { button.textContent = j.error || "Could not start"; button.disabled = false; return; }
     var poll = function () {
       fetch("/recomps/status?id=" + encodeURIComponent(j.id)).then(function (r) { return r.json(); }).then(function (s) {
         if (s.error) { button.textContent = s.error; button.disabled = false; button.title = s.error; return; }
         if (s.done) { location.href = "/"; return; }
-        button.textContent = s.step || "Working…";
+        busy(s.step || "Working");
         setTimeout(poll, 1000);
       }).catch(function () { setTimeout(poll, 2000); });
     };
@@ -7795,8 +7799,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                         except ValueError:
                             pct = None
                         if pct is not None:
-                            text = bits[2] if len(bits) > 2 else label
-                            _recomp_job_update(app_id, step=f"{text} ({pct}%)")
+                            _recomp_job_update(app_id, step=f"Recompiling game ({pct}%)")
                             return
                     _recomp_job_update(app_id, line=line)
 
