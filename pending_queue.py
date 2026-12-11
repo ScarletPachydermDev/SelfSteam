@@ -91,6 +91,31 @@ def add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool
         _save(items)
 
 
+def set_launch_options(appid, name, launch_options):
+    """A shortcut's launch options changed in place (a recomp setting
+    passed on its command line). One per shortcut: a later change
+    replaces an earlier one still queued."""
+    with _lock:
+        items = [i for i in _load()
+                 if not (i.get("type") == "launch_options" and str(i.get("appid")) == str(appid))]
+        items.append({
+            "type": "launch_options",
+            "appid": appid,
+            "name": name,
+            "launch_options": launch_options,
+            "queued_at": time.time(),
+        })
+        _save(items)
+
+
+def queued_launch_options(appid):
+    with _lock:
+        for i in _load():
+            if i.get("type") == "launch_options" and str(i.get("appid")) == str(appid):
+                return i["launch_options"]
+    return None
+
+
 def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_files=False, extra_files=None):
     # Removals are batchable the same way additions are -- someone
     # cleaning up several old shortcuts shouldn't need a separate Steam

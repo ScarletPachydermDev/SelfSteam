@@ -1044,6 +1044,28 @@ def remove_gridge_shortcut(appid):
                     os.remove(os.path.join(grid_dir, f))
 
 
+def set_launch_options(appid, launch_options):
+    """Change one shortcut's launch options in place, in every Steam
+    user profile that has it."""
+    root = steam_paths.find_steam_root()
+    userdata = os.path.join(root, "userdata")
+    if not os.path.isdir(userdata):
+        return
+    for uid in os.listdir(userdata):
+        if not uid.isdigit():
+            continue
+        vdf_path = os.path.join(userdata, uid, "config", "shortcuts.vdf")
+        data = shortcuts_vdf.load(vdf_path)
+        changed = False
+        for entry in data.get("shortcuts", {}).values():
+            if str(_field(entry, "appid", "AppID")) == str(appid):
+                key = next((k for k in ("LaunchOptions", "launchoptions") if k in entry), "LaunchOptions")
+                entry[key] = launch_options
+                changed = True
+        if changed:
+            shortcuts_vdf.save(vdf_path, data)
+
+
 def register_test_desktop_entry(name, slug, url, icon_path):
     """Add a .desktop file to the app menu so we can visually confirm the
     icon/artwork pipeline without needing Steam installed."""
