@@ -6945,8 +6945,11 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
         })
     elif shortcut.get("recomp"):
         m = re.search(r"/selfsteam/recomps/([^/\"]+)", shortcut.get("exe") or "")
-        edit_href = "/recomps/settings?" + urllib.parse.urlencode(
-            {"rid": m.group(1) if m else "", "appid": str(appid), "name": name})
+        rid = m.group(1) if m else ""
+        rapp = recomps.find(rid) if rid else None
+        edit_href = "/recomps?" + urllib.parse.urlencode(
+            {"rd_console": (rapp or {}).get("origin") or "", "rd_game": rid, "rd_tab": "settings",
+             "rd_edit_appid": str(appid), "rd_edit_name": name})
     elif shortcut.get("managed"):
         edit_href = (
             f"/search?q={urllib.parse.quote(shortcut['url'] or name)}"
@@ -7163,7 +7166,8 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"]
+_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
+            "rd_tab", "rd_edit_appid", "rd_edit_name"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
 # as the RetroArch tab). Consoles with no icon show their name alone.
@@ -7556,18 +7560,29 @@ def _rd_left_html(state, games, reports, app, picked):
                      f'{_rd_game_html(state, games, reports)}</div>')
     if app:
         inputs_html, ready = _rd_inputs_html(state, app, picked)
-        parts.append(inputs_html)
+        dest, ctx = _rd_settings_target(app, state)
+        settings_html = _rd_settings_html(app, dest, ctx, open_all=True)
+        tab = "settings" if settings_html and state.get("rd_tab") == "settings" else "files"
+        if settings_html:
+            # Two tabs, like the Upload/local toggle: the files, and the
+            # game's own settings.
+            files_href = html.escape(_rd_url(state, picked, rd_tab=""), quote=True)
+            set_href = html.escape(_rd_url(state, picked, rd_tab="settings"), quote=True)
+            parts.append(f'<div class="source-toggle">'
+                         f'<a class="source-label{" active" if tab == "files" else ""}" href="{files_href}">Files</a>'
+                         f'<a class="source-label{" active" if tab == "settings" else ""}" href="{set_href}">Settings</a></div>')
+        if tab == "settings":
+            parts.append(settings_html)
+        else:
+            parts.append(inputs_html)
         collection = recomps.collection_games(app)
         if collection:
             # One shortcut to the recomp's own launcher; the games whose
             # files are picked are the ones playable there.
             ready_ids = {g["id"] for g in recomps.ready_games(app, picked)}
             ready = ready and bool(ready_ids)
-        settings_html = _rd_settings_html(app, _rd_pending_dir(app["id"]), {"rd_set_id": app["id"]})
-        if settings_html:
-            parts.append(f'<div class="field-group"><label class="field-label">Game settings</label>{settings_html}</div>')
         # The shortcut is named after the game, not the project.
-        name = _rd_shortcut_name(app)
+        name = state.get("rd_edit_name") or _rd_shortcut_name(app)
         parts.append(f"""<div class="selfsteam-spacer"></div>
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
@@ -7578,7 +7593,7 @@ def _rd_left_html(state, games, reports, app, picked):
     </div>
   </div>""")
     if app and ready:
-        label = "Create Steam Shortcut"
+        label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
     else:
         button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
@@ -7732,7 +7747,10 @@ def render_rnd(params):
         hidden = "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
                          for k, v in picked.items())
         add_form = (f'<form id="{_ADD_FORM_ID}" onsubmit="return false">'
-                    f'<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}</form>')
+                    f'<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}'
+                    + "".join(f'<input type="hidden" name="{k}" value="{html.escape(state.get(k) or "", quote=True)}">'
+                              for k in ("rd_edit_appid", "rd_edit_name"))
+                    + '</form>')
     body = f"""
 <div id="selfsteam-add-form-slot">{add_form}</div>
 <div class="selfsteam-columns" id="selfsteam-page-columns">
@@ -7795,6 +7813,16 @@ def _rd_apply_pending_settings(app, dest):
     return args
 
 
+def _rd_settings_target(app, state):
+    """(folder, ctx) the Settings tab reads and writes: the installed
+    game when editing its shortcut, else the settings kept for Create."""
+    appid = state.get("rd_edit_appid")
+    if appid and os.path.isdir(recomps.install_dir(app)):
+        return recomps.install_dir(app), {"rd_set_id": app["id"], "rd_set_appid": appid,
+                                          "rd_set_name": state.get("rd_edit_name") or ""}
+    return _rd_pending_dir(app["id"]), {"rd_set_id": app["id"]}
+
+
 def _rd_settings_html(app, dest, ctx, open_all=False):
     """The recomp's own settings, grouped as its developer lists them:
     a dropdown per choice and a slider per range, each saved as soon as
@@ -7833,12 +7861,17 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
         adv = "".join(row(s) for s in items if s["advanced"])
         if adv:
             adv = f'<details class="rd-set-adv"><summary>Advanced</summary>{adv}</details>'
-        is_open = " open" if open_all and gi == 0 else ""
+        is_open = " open" if open_all else ""
         blocks.append(f'<details class="rd-set-group" data-group="{html.escape(group, quote=True)}"{is_open}>'
                       f'<summary>{html.escape(group)}</summary>{main}{adv}</details>')
     hidden = "".join(f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(str(v), quote=True)}">'
                      for k, v in ctx.items())
-    return f'<div id="rd-settings" class="rd-settings">{hidden}{"".join(blocks)}</div>'
+    rl = html.escape(f"https://recomplauncher.com/game/{app['id']}", quote=True)
+    top = ('<button type="button" class="secondary rd-set-defaults" data-setting="" value="" '
+           'onclick="selfsteamRdSetting(this, true)">Set defaults</button>')
+    bottom = (f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>More settings could be available in game, '
+              f'check the <a href="{rl}" target="_blank" rel="noopener">RecompLauncher readme</a> for this game.</div></div>')
+    return f'<div id="rd-settings" class="rd-settings">{hidden}{top}{"".join(blocks)}{bottom}</div>'
 
 
 _RD_SETTINGS_CSS = """<style>
@@ -7855,14 +7888,16 @@ _RD_SETTINGS_CSS = """<style>
 .rd-set-slider span { min-width:2.5rem; text-align:right; font-variant-numeric:tabular-nums; }
 .rd-set-help { font-size:0.8rem; color:var(--text-dim); }
 .rd-set-note { font-size:0.85rem; color:var(--text-dim); }
+.rd-set-defaults { width:auto; align-self:flex-start; padding:0.45rem 1rem; }
 </style>
 <script>
-function selfsteamRdSetting(el) {
+function selfsteamRdSetting(el, defaults) {
   var box = document.getElementById("rd-settings");
   var data = new URLSearchParams();
   box.querySelectorAll('input[type=hidden]').forEach(function (h) { data.set(h.name, h.value); });
-  data.set("rd_setting", el.dataset.setting);
-  data.set("rd_value", el.value);
+  data.set("rd_setting", el.dataset.setting || "");
+  data.set("rd_value", el.value || "");
+  if (defaults) data.set("rd_defaults", "1");
   var open = [];
   box.querySelectorAll("details[open]").forEach(function (d) { open.push((d.dataset.group || "") + "|" + d.className); });
   var y = box.closest(".rd-left-scroll") ? box.closest(".rd-left-scroll").scrollTop : null;
@@ -7885,28 +7920,6 @@ function selfsteamRdSetting(el) {
 </script>"""
 
 
-def render_recomp_settings(params):
-    """Edit for a recomp shortcut: its game's settings."""
-    rid = (params.get("rid") or [""])[0]
-    appid = (params.get("appid") or [""])[0]
-    name = (params.get("name") or [""])[0]
-    app = recomps.find(rid)
-    dest = recomps.install_dir(app) if app else ""
-    if not app or not os.path.isdir(dest):
-        body = '<div class="card" style="width:100%;max-width:640px;margin:2rem auto"><p>This recomp is not installed.</p></div>'
-        return render(body, page_title="Recomp settings")
-    settings_html = _rd_settings_html(app, dest, {"rd_set_id": rid, "rd_set_appid": appid, "rd_set_name": name}, open_all=True)
-    if not settings_html:
-        settings_html = '<p class="rd-set-note">This recomp lists no settings.</p>'
-    body = f"""
-<div class="card" style="width:100%;max-width:640px;margin:2rem auto;display:flex;flex-direction:column;gap:0.9rem">
-  <h2 style="margin:0">{html.escape(name or app.get("name") or rid)}</h2>
-  <p class="rd-set-note" style="margin:0">Saved as you change them. Close the game first: it may write its own settings when it quits.</p>
-  {settings_html}
-</div>"""
-    return render(body, page_title="Recomp settings", extra_head=_RECOMP_CSS + _RD_SETTINGS_CSS)
-
-
 def _handle_rd_setting(params):
     """POST /recomps/setting: save one setting, answer with the section
     again (a setting can show or hide others)."""
@@ -7923,15 +7936,31 @@ def _handle_rd_setting(params):
         ctx.update({"rd_set_appid": appid, "rd_set_name": name})
     setting = (params.get("rd_setting") or [""])[0]
     value = (params.get("rd_value") or [""])[0]
+    defaults = bool(params.get("rd_defaults"))
     note = ""
     try:
         os.makedirs(dest, exist_ok=True)
-        changed_args = recomp_settings.apply(app, dest, setting, value)
-        if not editing:
-            record = recomp_settings.read_record(dest)
-            record["_changed"] = sorted(set(record.get("_changed") or []) | {setting})
-            recomp_settings.write_record(dest, record)
-        elif changed_args is not None:
+        if defaults:
+            arg_changes = []
+            for one in recomp_settings.settings(app):
+                if one["in"] != recomp_settings.ARGS and not recomp_settings.config_path(app, dest, one["in"]):
+                    continue
+                result = recomp_settings.apply(app, dest, one["id"], recomp_settings.default_value(one))
+                if result is not None:
+                    arg_changes.append(result)
+            if not editing:
+                # Nothing left to carry over at Create: the game's own defaults.
+                shutil.rmtree(dest, ignore_errors=True)
+            changed_args = None
+            if editing and arg_changes:
+                changed_args = ([a for old, _ in arg_changes for a in old], [a for _, new in arg_changes for a in new])
+        else:
+            changed_args = recomp_settings.apply(app, dest, setting, value)
+            if not editing:
+                record = recomp_settings.read_record(dest)
+                record["_changed"] = sorted(set(record.get("_changed") or []) | {setting})
+                recomp_settings.write_record(dest, record)
+        if editing and changed_args is not None:
             old, new = (" ".join(recomps._quote(a) for a in x) for x in changed_args)
             shortcut = next((s for s in create_webapp.list_gridge_shortcuts() if str(s.get("appid")) == appid), None)
             options = pending_queue.queued_launch_options(appid)
@@ -7946,7 +7975,7 @@ def _handle_rd_setting(params):
             note = '<p class="rd-set-note">Applies after Save changes and restart Steam.</p>'
     except Exception as e:  # noqa: BLE001 -- shown in the section
         note = f'<p class="recomp-msg bad">{html.escape(str(e))}</p>'
-    fresh = _rd_settings_html(app, dest, ctx, open_all=False)
+    fresh = _rd_settings_html(app, dest, ctx, open_all=True)
     return fresh.replace('<div id="rd-settings" class="rd-settings">', '<div id="rd-settings" class="rd-settings">' + note, 1)
 
 
@@ -8387,10 +8416,6 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect("/recomps?" + urllib.parse.urlencode(
                 [("rd_game", (params.get("id") or [""])[0])]
                 + [(k, v[0]) for k, v in params.items() if k.startswith("inp_")]))
-            return
-
-        if parsed.path == "/recomps/settings":
-            self._send_html(render_recomp_settings(params))
             return
 
         if parsed.path == "/recomps/status":
@@ -8854,6 +8879,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": f"Still to pick: {', '.join(missing)}"})
                 return
             name = (params.get("rd_match_name") or [""])[0].strip() or _rd_shortcut_name(app)
+            _queue_edit_rename_cleanup(params, "rd", name)
             art = {basename: (params.get(f"artwork_rd_{basename}") or [""])[0] for basename in _RD_ART_FIELDS}
             _start_recomp_job(app, picked, name, art)
             self._send_json({"ok": True, "id": app["id"]})

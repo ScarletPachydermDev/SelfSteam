@@ -339,6 +339,17 @@ def current(app, dest):
     return out
 
 
+def default_value(s):
+    """The developer's default: the choice matching its defaults (else
+    the first), or the slider's default."""
+    if s["kind"] == "slider":
+        return _slider_default(s)
+    for i, c in enumerate(s["choices"]):
+        if c["set"] and all(_norm(s["defaults"].get(k, "\0")) == _norm(v) for k, v in c["set"].items()):
+            return i
+    return 0
+
+
 def _slider_default(s):
     raw = s["defaults"].get(s["slider"]["key"])
     try:
