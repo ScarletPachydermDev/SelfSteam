@@ -6588,10 +6588,33 @@ def _as_nsp(path):
     return path
 
 
+def _remove_recomp_files(appid):
+    """A recomp shortcut's removal takes the recomp's own folder (its
+    release, unpacked or extracted games and setup output) and anything
+    uploaded for it. Files picked from the user's own folders stay."""
+    shortcuts = create_webapp.list_gridge_shortcuts()
+    me = next((s for s in shortcuts if str(s.get("appid")) == str(appid)), None)
+    if not me or not me.get("recomp"):
+        return
+    m = re.search(r"/selfsteam/recomps/([^/]+)", me.get("exe") or "")
+    if not m:
+        return
+    rid = m.group(1)
+    if any(str(s.get("appid")) != str(appid) and f"/selfsteam/recomps/{rid}/" in (s.get("exe") or "")
+           for s in shortcuts):
+        return  # another shortcut still runs it
+    for folder in (os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", rid),
+                   os.path.join(_RA_UPLOAD_DIR, "recomps", rid)):
+        if os.path.isdir(folder):
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def _run_commit_in_background(items, label):
     def apply():
         for item in items:
             if item.get("type") == "remove":
+                if item.get("recomp_files"):
+                    _remove_recomp_files(item["appid"])
                 create_webapp.remove_gridge_shortcut(item["appid"])
                 romfile = item.get("romfile")
                 if romfile and os.path.isfile(romfile):
@@ -6889,6 +6912,11 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
     # of. URL-tab shortcuts have no file at stake at all, so they skip
     # straight to the one-click removal below, same as before.
     romfile = shortcut.get("ra_romfile") or shortcut.get("em_romfile")
+    if not romfile and shortcut.get("recomp"):
+        # A recomp: its own folder (release, unpacked games, setup
+        # output) is what the confirm page offers to delete.
+        m = re.search(r"^.*?/selfsteam/recomps/[^/]+", (shortcut.get("exe") or "").strip('"'))
+        romfile = m.group(0) if m else None
     has_romfile = bool(romfile)
     if has_romfile:
         remove_control = (
@@ -6931,6 +6959,7 @@ def render_remove_confirm(appid, name, romfile):
     appid_html = html.escape(str(appid))
     name_html = html.escape(name)
     romfile_html = html.escape(romfile)
+    what = "game files" if "/selfsteam/recomps/" in romfile else "ROM file"
     return render(f"""
 <div class="card" style="width:100%;max-width:420px;margin:2rem auto">
   <h2>Remove shortcut</h2>
@@ -6939,7 +6968,7 @@ def render_remove_confirm(appid, name, romfile):
     <input type="hidden" name="appid" value="{appid_html}">
     <input type="hidden" name="name" value="{name_html}">
     <button type="submit" class="btn">Remove shortcut only</button>
-    <button type="submit" name="delete_file" value="1" class="btn" style="background:#c00;color:#fff">Remove shortcut and delete ROM file</button>
+    <button type="submit" name="delete_file" value="1" class="btn" style="background:#c00;color:#fff">Remove shortcut and delete {what}</button>
   </form>
 </div>
 """, page_title=_hostname())
@@ -7688,6 +7717,13 @@ def _start_recomp_job(app, picked, name, art_urls):
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
                 kept[iid] = recomps.keep_input(app, item, path, on_progress)
+            # An uploaded file the recomp no longer reads (an archive now
+            # unpacked, a disc whose files were taken out or copied in) is
+            # deleted: its contents are kept in the recomp's own folder.
+            uploads = os.path.join(_RA_UPLOAD_DIR, "recomps", app_id) + os.sep
+            for iid, path in picked.items():
+                if path.startswith(uploads) and kept.get(iid) != path and os.path.isfile(path):
+                    os.remove(path)
             if (app.get("launcher") or {}).get("prepare"):
                 label = app["launcher"]["prepare"].get("label") or "Setting up the game"
                 _recomp_job_update(app_id, step=label)
@@ -8623,6 +8659,7 @@ class Handler(BaseHTTPRequestHandler):
                     match = next((s for s in create_webapp.list_gridge_shortcuts() if str(s["appid"]) == appid), None)
                     if match:
                         romfile = match.get("ra_romfile") or match.get("em_romfile")
+                recomp_files = bool(delete_file and match and match.get("recomp"))
                 # shadPS4's own extraction/DLC/update-merge state lives
                 # entirely outside shortcuts.vdf, unlike a plain ra_
                 # romfile/em_romfile -- resolved unconditionally (not
@@ -8642,6 +8679,7 @@ class Handler(BaseHTTPRequestHandler):
                             shadps4_base_title_id = None
                 pending_queue.add_removal(
                     appid, name, romfile=romfile, shadps4_base_title_id=shadps4_base_title_id,
+                    recomp_files=recomp_files,
                 )
             self._redirect("/")
             return
