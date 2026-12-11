@@ -7259,8 +7259,14 @@ def _rd_browser(state, app, picked, item):
 
 
 def _rd_hint(app, item):
-    return (f'<div class="rd-hint"><span class="rd-hint-i">i</span>'
-            f'<span>Needs: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
+    """One copy inline; several as a bullet list under "Needs one of"."""
+    copies = recomps.expected_copy(app, item) or [_rd_expected_text(app, item)]
+    if len(copies) == 1:
+        body = f'<span>Needs: <b>{html.escape(copies[0])}</b></span>'
+    else:
+        items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in copies)
+        body = f'<div>Needs one of:<ul class="rd-hint-list">{items}</ul></div>'
+    return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
 
 
 def _rd_optional_html(state, app, picked, item):
@@ -7468,6 +7474,9 @@ def render_rnd(params):
 .rd-row-selected { font-weight: 700; }
 .rd-hint { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.95rem; color: var(--text-dim); }
 .rd-hint b { color: var(--text); }
+.rd-hint { align-items: flex-start; }
+.rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
+.rd-hint-list li { margin: 0.1rem 0; }
 .rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
   display: inline-flex; align-items: center; justify-content: center; font: italic 700 0.75rem/1 Georgia, serif; }
 .rd-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
