@@ -7374,7 +7374,7 @@ def _rd_left_html(state, games, reports, app, picked):
                   f'{"Pick your game files" if app else "Pick a game"}</button>')
     return f"""
 <div class="card">
-  <div style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;overflow:auto">{"".join(parts)}</div>
+  <div class="rd-left-scroll" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:2px">{"".join(parts)}</div>
   {button}
 </div>"""
 
@@ -7474,6 +7474,8 @@ def render_rnd(params):
 .rd-row-selected { font-weight: 700; }
 .rd-hint { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; font-size: 0.95rem; color: var(--text-dim); }
 .rd-hint b { color: var(--text); }
+.rd-left-scroll input[type=file] { max-width: 100%; box-sizing: border-box; }
+.rd-left-scroll .field-with-clear { box-sizing: border-box; max-width: 100%; }
 .rd-hint { align-items: flex-start; background: #e8f1fd; border: 1px solid #b6d2f7; border-left: 4px solid #1e88e5;
   border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
