@@ -343,17 +343,20 @@ _NOINTRO = None
 
 
 def _nointro():
-    """CRC32 -> No-Intro name (vendor/no-intro-crc.json.gz, built by
-    tools/build_nointro.py), loaded once."""
+    """CRC32 -> game name: No-Intro for cartridges, Redump for discs
+    (vendor/*-crc.json.gz, built by tools/build_nointro.py), loaded once."""
     global _NOINTRO
     if _NOINTRO is None:
         import gzip
-        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "no-intro-crc.json.gz")
-        try:
-            with gzip.open(path, "rt", encoding="utf-8") as f:
-                _NOINTRO = json.load(f)
-        except (OSError, ValueError):
-            _NOINTRO = {}
+        table = {}
+        for name in ("redump-crc.json.gz", "no-intro-crc.json.gz"):
+            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", name)
+            try:
+                with gzip.open(path, "rt", encoding="utf-8") as f:
+                    table.update(json.load(f))
+            except (OSError, ValueError):
+                pass
+        _NOINTRO = table
     return _NOINTRO
 
 
@@ -366,20 +369,30 @@ def version_label(nointro_name):
         return nointro_name
     region = tags[0]
     version = "v1.0"
+    disc = ""
     for tag in tags[1:]:
+        if re.fullmatch(r"Disc \d+", tag):
+            disc = f", {tag}"
         m = re.fullmatch(r"Rev (\d+)", tag)
         if m:
             version = f"v1.{m.group(1)}"
         elif re.fullmatch(r"Rev [A-Z]", tag) or re.fullmatch(r"v\d+(\.\d+)*", tag):
             version = tag
-    return f"{region} {version}"
+    return f"{region} {version}{disc}"
 
 
 def _dump_label(dump):
     """A listed dump as the page names it: from No-Intro by its CRC32
     when known, else the name the recomp gives it."""
     name = _nointro().get(str(dump.get("crc32", "")).lower())
-    return version_label(name) if name else (dump.get("name") or "")
+    own = dump.get("name") or ""
+    if not name:
+        return own
+    label = version_label(name)
+    # A developer's name giving a version the list leaves out is kept.
+    if " v1.0" in label and re.search(r"\bRev\b|\bv\d+\.\d", own):
+        return own
+    return label
 
 
 def expected_copy(app, item):
@@ -392,9 +405,12 @@ def expected_copy(app, item):
         # Named from No-Intro where its CRC32 is known (the recomp's own
         # name is often just a region). Byte-swapped copies of a known
         # dump (same size: N64's .v64/.n64) are the same release.
-        known = {d.get("size"): _dump_label(d) for d in dumps
-                 if _nointro().get(str(d.get("crc32", "")).lower())}
-        labels = [known.get(d.get("size")) or _dump_label(d) for d in dumps]
+        # N64 dumps come in byte orders (.z64, .v64, .n64) named alike
+        # but for the order: one release, named from its .z64 (the only
+        # order No-Intro lists).
+        base = lambda d: re.sub(r"\s*\((\.[nvz]64)[^)]*\)", "", d.get("name") or "").strip()
+        known = {base(d): _dump_label(d) for d in dumps if _nointro().get(str(d.get("crc32", "")).lower())}
+        labels = [known.get(base(d)) or _dump_label(d) for d in dumps]
         return list(dict.fromkeys(label for label in labels if label))
     if item.get("sha256"):
         # An exact file: its name, from the path the recomp's help gives.
