@@ -467,7 +467,7 @@ def _folder_games_check(item, path):
             continue
         if same:
             n, p = sorted(same, key=lambda x: region not in x[1][1])[0]
-            problems.append(f"{n.split(' (', 1)[0]} is the {version_label(n)} release; it needs {version_label(want + ' ')}")
+            problems.append(f"{n.split(' (', 1)[0]} is {version_label(n)}; needs {version_label(want + ' ')}")
         else:
             problems.append(f"No {want}")
     if problems:
@@ -525,8 +525,8 @@ def _wrong_copy(app, item, crc):
     need = " or ".join(expected_copy(app, item))
     found = _nointro().get(crc)
     if found:
-        return f"This is the {version_label(found)} release; this recomp needs {need}"
-    return f"Not the copy this recomp needs ({need}): a modified or bad dump"
+        return f"This is {version_label(found)}; needs {need}"
+    return f"Wrong copy, needs {need}: modified or bad dump"
 
 
 def _archive_dump_check(app, item, path, exts):
@@ -609,7 +609,7 @@ def check_input(app, item, path):
             return False, "Expects a file, not a folder"
         missing = _missing_contents(item, path)
         if missing:
-            return False, f"This folder has no {', '.join(missing)}: not the right game files"
+            return False, f"This folder has no {', '.join(missing)}: wrong game files"
         verdict = _folder_games_check(item, path)
         if verdict:
             return verdict
@@ -619,7 +619,7 @@ def check_input(app, item, path):
             with open(xbe, "rb") as f:
                 found = xdvdfs.xbe_region(f.read(1 << 20))
             if found and want not in found:
-                return False, f"These files are the {'/'.join(found)} release; this recomp needs the {want} one"
+                return False, f"These files are {'/'.join(found)}; needs {want}"
         return True, "Folder picked"
     if not takes_file:
         return False, "Expects a folder"
@@ -630,7 +630,7 @@ def check_input(app, item, path):
         want = _label_region(item)
         found = xdvdfs.xbe_region(xdvdfs.read_file(path, "default.xbe") or b"")
         if want and found and want not in found:
-            return False, f"This disc is the {'/'.join(found)} release; this recomp needs the {want} one"
+            return False, f"This disc is {'/'.join(found)}; needs {want}"
         return True, "Xbox disc image: its files are taken out when you click Create"
     if item.get("extract") == "iso9660" and os.path.isfile(path):
         return True, "Disc image: its files are taken out when you click Create"
@@ -650,7 +650,7 @@ def check_input(app, item, path):
                 digest.update(chunk)
         if digest.hexdigest().lower() == str(item["sha256"]).lower():
             return True, "Verified"
-        return False, "Not the file this recomp needs (its checksum differs)"
+        return False, "Wrong file (checksum differs)"
     size = os.path.getsize(path)
     dumps = item.get("dumps") or []
     # A SNES copier header (512 bytes before the game) is not part of
@@ -680,7 +680,7 @@ def check_input(app, item, path):
             return True, f"Game code {code} matches"
         return False, f"Game code {code}, expected {' or '.join(ids)}: wrong game or region"
     if dumps:
-        return True, f"Not the copy this recomp lists ({' or '.join(expected_copy(app, item))}): it may refuse to start"
+        return True, f"Not a listed copy ({' or '.join(expected_copy(app, item))}): may refuse to start"
     return True, "Picked (SelfSteam cannot check this kind of copy yet)"
 
 
@@ -785,7 +785,7 @@ def keep_input(app, item, path, on_progress=lambda _d, _t: None):
         path = _copy_into(app, item, path)
     missing = _missing_contents(item, path)
     if missing:
-        raise RuntimeError(f"{os.path.basename(path)} has no {', '.join(missing)}: not the right game files")
+        raise RuntimeError(f"{os.path.basename(path)} has no {', '.join(missing)}: wrong game files")
     return path
 
 
@@ -939,7 +939,7 @@ def retcomm_toolchain(on_line=lambda _l: None):
         return dest
     os.makedirs(root, exist_ok=True)
     zip_path = os.path.join(root, "cmake-clang-v1.zip.part")
-    on_line("Downloading the build tools (about 200 MB, once)")
+    on_line("Downloading build tools (about 200 MB, once)")
     with urllib.request.urlopen(_RETCOMM_URL, timeout=60) as r, open(zip_path, "wb") as f:
         shutil.copyfileobj(r, f, 1 << 20)
     tmp = tempfile.mkdtemp(prefix=".unpacking-", dir=root)
@@ -1011,7 +1011,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     values = _values(app, dest, picked)
     done = [_fill(d, values) for d in step.get("done") or []]
     if done and all(os.path.exists(p) for p in done):
-        on_line("Already set up, skipping the setup step")
+        on_line("Already set up, skipping setup")
         return
     program = _program(app, dest, step["program"], values)
     windows = platform(app) == "windows"
