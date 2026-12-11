@@ -377,29 +377,66 @@ def expected_copy(app, item):
     return []
 
 
-def _zip_dump_check(app, item, path, exts):
+def _archive_dump_check(app, item, path, exts):
+    """(ok, message) for an archive holding one game file, checked
+    against the listed dumps without unpacking it to disk: a zip's own
+    size and CRC32 when it can, else the file is streamed out of the
+    archive (7z, rar, ...) and its CRC32 worked out. None when there is
+    nothing to check this way."""
     dumps = item.get("dumps") or []
-    if not dumps or not path.lower().endswith(".zip"):
+    if not dumps:
         return None
-    import zipfile
+    members = [m for m in archives._members(path)
+               if not exts or os.path.splitext(m)[1].lower() in exts]
+    if len(members) != 1:
+        return None
+    member = members[0]
+    snes = app.get("origin") == "snes"
+    limit = max(int(d.get("size") or 0) for d in dumps) + 512
+
+    def measure(stream):
+        # Size and CRC32, past a SNES copier header; stops once larger
+        # than any listed dump (it cannot match then).
+        head = stream.read(512 + 1024)
+        total = len(head)
+        chunks = [head]
+        while total <= limit:
+            chunk = stream.read(1 << 20)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        data = b"".join(chunks)
+        if total > limit:
+            return None, None
+        skip = 512 if snes and total % 1024 == 512 else 0
+        return total - skip, f"{zlib.crc32(data[skip:]):08x}"
+
+    size = crc = None
     try:
-        with zipfile.ZipFile(path) as z:
-            members = [i for i in z.infolist() if not i.is_dir()
-                       and (not exts or os.path.splitext(i.filename)[1].lower() in exts)]
-            if len(members) != 1:
+        if path.lower().endswith(".zip"):
+            import zipfile
+            with zipfile.ZipFile(path) as z:
+                info = z.getinfo(member)
+                if not (snes and info.file_size % 1024 == 512):
+                    size, crc = info.file_size, f"{info.CRC:08x}"
+                elif info.file_size <= limit:
+                    with z.open(info) as f:
+                        size, crc = measure(f)
+        else:
+            bsdtar = shutil.which("bsdtar")
+            if not bsdtar:
                 return None
-            info = members[0]
-            size, crc = info.file_size, f"{info.CRC:08x}"
-            if app.get("origin") == "snes" and size % 1024 == 512:
-                # A copier header: the CRC is over the game without it.
-                size -= 512
-                value = 0
-                with z.open(info) as f:
-                    f.read(512)
-                    for chunk in iter(lambda: f.read(1 << 20), b""):
-                        value = zlib.crc32(chunk, value)
-                crc = f"{value:08x}"
-    except (OSError, zipfile.BadZipFile):
+            proc = subprocess.Popen([bsdtar, "-xOf", path, member],
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                size, crc = measure(proc.stdout)
+            finally:
+                proc.kill()
+                proc.wait()
+    except Exception:  # noqa: BLE001 -- unreadable now: checked at Create instead
+        return None
+    if size is None:
         return None
     names = ", ".join(d.get("name", "?") for d in dumps)
     for d in dumps:
@@ -444,9 +481,8 @@ def check_input(app, item, path):
     if item.get("extract") == "iso9660" and os.path.isfile(path):
         return True, "Disc image: its files are taken out when you click Create"
     if archives.is_archive(path) and ext not in exts:
-        # A zip lists each file's size and CRC32: a listed dump can be
-        # checked now, without unpacking.
-        verdict = _zip_dump_check(app, item, path, exts)
+        # A listed dump is checked now, without unpacking to disk.
+        verdict = _archive_dump_check(app, item, path, exts)
         if verdict:
             return verdict
         return True, "Archive: unpacked and checked when you click Create"
