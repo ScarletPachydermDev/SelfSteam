@@ -7572,7 +7572,7 @@ def _rd_left_html(state, games, reports, app, picked):
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
     else:
         button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
-                  f'{"Pick your game files" if app else "Pick a game"}</button>')
+                  f'Create Steam Shortcut</button>')
     return f"""
 <div class="card">
   <div class="rd-left-scroll" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:2px">{"".join(parts)}</div>
@@ -7783,7 +7783,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                 if path.startswith(uploads) and kept.get(iid) != path and os.path.isfile(path):
                     os.remove(path)
             if (app.get("launcher") or {}).get("prepare"):
-                label = app["launcher"]["prepare"].get("label") or "Setting up the game"
+                label = "Recompiling game, might take a few minutes"
                 _recomp_job_update(app_id, step=label)
 
                 def on_line(line):
