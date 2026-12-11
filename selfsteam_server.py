@@ -7402,7 +7402,7 @@ def _rd_inputs_html(state, app, picked):
             continue
         path = picked.get(iid)
         title = html.escape(_rd_title(item))
-        star = "" if iid in per_game else ' <span class="required-asterisk">*</span>'
+        star = ' <span class="required-asterisk">*</span>'
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{title}">'
                       f'{title}{star}</span>')
         if path and os.path.exists(path):

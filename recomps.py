@@ -13,6 +13,7 @@ own, set per shortcut). A prepare step runs only for Linux builds so far.
 import fnmatch
 import subprocess
 import json
+import hashlib
 import os
 import re
 import shutil
@@ -321,6 +322,11 @@ def expected_copy(app, item):
     dumps = item.get("dumps") or []
     if dumps:
         return [d.get("name") or "" for d in dumps if d.get("name")]
+    if item.get("sha256"):
+        # An exact file: its name, from the path the recomp's help gives.
+        m = re.search(r"[\w.-]+(?:/[\w.-]+)+", item.get("help") or "")
+        if m:
+            return [f"{m.group(0).rsplit('/', 1)[-1]} (checksum verified)"]
     check = item.get("check") or {}
     ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
     if not ids:
@@ -380,6 +386,15 @@ def check_input(app, item, path):
         return True, "Archive: unpacked and checked when you click Create"
     if exts and ext not in exts:
         return False, f"Wrong file type: expects {', '.join(exts)}"
+    if item.get("sha256"):
+        # An exact file (a title update): its checksum is the whole check.
+        digest = hashlib.sha256()
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        if digest.hexdigest().lower() == str(item["sha256"]).lower():
+            return True, "Verified"
+        return False, "Not the file this recomp needs (its checksum differs)"
     size = os.path.getsize(path)
     dumps = item.get("dumps") or []
     if dumps and any(d.get("size") == size for d in dumps):
