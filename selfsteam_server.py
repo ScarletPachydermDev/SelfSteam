@@ -7407,7 +7407,9 @@ def _rd_browser(state, app, picked, item):
     upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
                     f'onchange="selfsteamShowUploading(\'{dom}\'); selfsteamUploadFetch(this, SELFSTEAM_PAGE_SWAP_IDS)"></form>') if takes_file else \
-                   '<div style="font-size:0.85rem;color:var(--text-dim)">This one is a folder; pick it on this device.</div>'
+                   (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
+                    f'<input type="file" name="file" multiple onchange="selfsteamShowUploading(\'{dom}\'); selfsteamRdUploadMany(this)"></form>'
+                    '<div style="font-size:0.85rem;color:var(--text-dim);margin-top:0.4rem">Pick every file it needs at once: they go into one folder.</div>')
     up_on = source == "upload"
     return f"""
     <div class="source-toggle">
@@ -7568,9 +7570,9 @@ def _rd_left_html(state, games, reports, app, picked):
             # game's own settings.
             files_href = html.escape(_rd_url(state, picked, rd_tab=""), quote=True)
             set_href = html.escape(_rd_url(state, picked, rd_tab="settings"), quote=True)
-            parts.append(f'<div class="source-toggle">'
-                         f'<a class="source-label{" active" if tab == "files" else ""}" href="{files_href}">Files</a>'
-                         f'<a class="source-label{" active" if tab == "settings" else ""}" href="{set_href}">Settings</a></div>')
+            parts.append(f'<div class="rd-tabs">'
+                         f'<a class="rd-tab{" active" if tab == "files" else ""}" href="{files_href}">Files</a>'
+                         f'<a class="rd-tab{" active" if tab == "settings" else ""}" href="{set_href}">Game Settings</a></div>')
         if tab == "settings":
             parts.append(settings_html)
         else:
@@ -7642,6 +7644,18 @@ def _rd_middle_html(state, picked, matches, app):
 _RD_ART_FIELDS = {"grid_vertical": "cover", "grid_horizontal": "grid", "hero": "hero", "logo": "logo", "icon": "icon"}
 
 _RD_JS = """<script>
+// A folder input from uploads: each file sent on its own into the same
+// folder, then the page follows the last answer.
+function selfsteamRdUploadMany(input) {
+  var form = input.form, files = Array.prototype.slice.call(input.files), last = null;
+  var next = function () {
+    if (!files.length) { if (last) location.href = last; return; }
+    var data = new FormData();
+    data.append("file", files.shift());
+    fetch(form.action + "&many=1", {method: "POST", body: data}).then(function (r) { last = r.url; next(); });
+  };
+  next();
+}
 function selfsteamRdToggle(event, id) {
   event.stopPropagation();
   document.querySelectorAll(".console-picker-panel").forEach(function (p) { if (p.id !== id + "-panel") p.hidden = true; });
@@ -7888,7 +7902,12 @@ _RD_SETTINGS_CSS = """<style>
 .rd-set-slider span { min-width:2.5rem; text-align:right; font-variant-numeric:tabular-nums; }
 .rd-set-help { font-size:0.8rem; color:var(--text-dim); }
 .rd-set-note { font-size:0.85rem; color:var(--text-dim); }
-.rd-set-defaults { width:auto; align-self:flex-start; padding:0.45rem 1rem; }
+.rd-set-defaults { width:auto; align-self:flex-end; padding:0.45rem 1rem; }
+.rd-tabs { display:flex; gap:0.2rem; border-bottom:2px solid var(--border, #ddd); }
+.rd-tab { padding:0.55rem 1rem; color:var(--text-dim); text-decoration:none; font-weight:600;
+  border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:8px 8px 0 0; }
+.rd-tab:hover { color:inherit; background:rgba(126,87,194,0.08); }
+.rd-tab.active { color:var(--text, inherit); border-bottom-color:#1e88e5; }
 </style>
 <script>
 function selfsteamRdSetting(el, defaults) {
@@ -9809,6 +9828,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_html(render_done("Upload", ok=False, error=space_error))
             return
         dest_dir = os.path.join(_RA_UPLOAD_DIR, "recomps", app["id"])
+        item = next(i for i in recomps.shown_inputs(app) if i.get("id", "game") == slot)
+        _exts, takes_file, takes_folder = recomps.input_kinds(item)
+        into_folder = takes_folder and not takes_file
+        if into_folder:
+            # A folder input: its files are uploaded into a folder of
+            # their own, which is what the recomp is given.
+            dest_dir = os.path.join(dest_dir, slot)
         os.makedirs(dest_dir, exist_ok=True)
         fd, tmp_path = tempfile.mkstemp(dir=dest_dir, prefix=".upload-")
         os.close(fd)
@@ -9820,7 +9846,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         dest_path = os.path.join(dest_dir, os.path.basename(filename) if filename else os.path.basename(tmp_path))
         os.replace(tmp_path, dest_path)
-        picked = {**_rd_picked(app, params), slot: dest_path}
+        picked = {**_rd_picked(app, params), slot: dest_dir if into_folder else dest_path}
         self._redirect(_rd_url(state, picked, rd_pick="", rd_dir="", rd_source="upload"))
 
     def _handle_em_upload(self):
