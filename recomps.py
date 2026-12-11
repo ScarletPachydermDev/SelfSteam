@@ -678,6 +678,46 @@ def _windows_values(values):
     return {k: _windows_path(v) for k, v in values.items()}
 
 
+_RETCOMM_URL = ("https://github.com/TechnicallyComputers/retcomm-toolchains/releases/latest/download/"
+                "cmake-clang-v1-windows-x64.zip")
+
+
+def _uses_retcomm_toolchain(program):
+    """Recomps that build the game on the player's PC (the retcomm
+    family) fetch their cmake/clang pack with Windows' curl.exe, which
+    Proton has not got: SelfSteam fetches it for them instead."""
+    try:
+        with open(program, "rb") as f:
+            return b"RETCOMM_TOOLCHAIN_DIR" in f.read()
+    except OSError:
+        return False
+
+
+def retcomm_toolchain(on_line=lambda _l: None):
+    """The shared cmake-clang-v1 pack, downloaded and unpacked once."""
+    root = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "toolchains")
+    dest = os.path.join(root, "cmake-clang-v1")
+    if os.path.isfile(os.path.join(dest, "retcomm-toolchain.json")):
+        return dest
+    os.makedirs(root, exist_ok=True)
+    zip_path = os.path.join(root, "cmake-clang-v1.zip.part")
+    on_line("Downloading the build tools (about 200 MB, once)")
+    with urllib.request.urlopen(_RETCOMM_URL, timeout=60) as r, open(zip_path, "wb") as f:
+        shutil.copyfileobj(r, f, 1 << 20)
+    tmp = tempfile.mkdtemp(prefix=".unpacking-", dir=root)
+    try:
+        import zipfile
+        with zipfile.ZipFile(zip_path) as z:
+            z.extractall(tmp)
+        if os.path.isdir(dest):
+            shutil.rmtree(dest)
+        os.rename(tmp, dest)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.remove(zip_path)
+    return dest
+
+
 def proton_path():
     """Proton Experimental's proton script on the host (the same Proton
     Windows recomp shortcuts get), else the newest numbered Proton."""
@@ -760,6 +800,8 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
         os.makedirs(compat, exist_ok=True)
         env.update({"STEAM_COMPAT_DATA_PATH": compat,
                     "STEAM_COMPAT_CLIENT_INSTALL_PATH": os.path.expanduser("~/.local/share/Steam")})
+        if _uses_retcomm_toolchain(program):
+            env["RETCOMM_TOOLCHAIN_DIR"] = _windows_path(retcomm_toolchain(on_line))
         command = [proton, "waitforexitandrun", *command]
     # Through the host, not this sandbox: AppImages need the host's FUSE
     # and the recomp was built against the host's libraries.
@@ -797,6 +839,9 @@ def shortcut_parts(app, dest, picked, game=None):
     # their prepared files only through RECOMPLAUNCHER_DATA.
     env_vars = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
     env_vars.update({k: _fill(str(v), values) for k, v in (start.get("env") or {}).items()})
+    toolchain = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "toolchains", "cmake-clang-v1")
+    if platform(app) == "windows" and os.path.isdir(toolchain) and _uses_retcomm_toolchain(program):
+        env_vars["RETCOMM_TOOLCHAIN_DIR"] = _windows_path(toolchain)
     env = [f"{k}={_quote(v)}" for k, v in env_vars.items()]
     launch_options = " ".join(env) + " %command% " + " ".join(args)
     return f'"{program}"', f'"{dest}"', launch_options.strip()
