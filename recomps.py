@@ -187,7 +187,32 @@ _INPUT_ROLES = ("game", "disc", "dlc", "update", "other")
 
 
 def inputs(app):
-    return (app.get("launcher") or {}).get("inputs") or []
+    launcher = app.get("launcher") or {}
+    if launcher.get("inputs"):
+        return launcher["inputs"]
+    game = launcher.get("game")
+    if isinstance(game, dict):
+        return [_game_as_input(game)]
+    return []
+
+
+def _game_as_input(game):
+    """The older single-game form ("game": {kind, label, dumps, check})
+    as one input with the id game, filled in as {game} at start."""
+    kind = game.get("kind") or "iso"
+    label = game.get("label") or ""
+    # Its file types are only named in the label (".sfc or .smc").
+    exts = list(dict.fromkeys(re.findall(r"(?<![\w])\.([a-z0-9]{2,4})\b", label.lower())))
+    formats = []
+    if kind in ("iso", "iso_or_folder"):
+        formats.append({"type": "file", "extensions": exts})
+    if kind in ("folder", "iso_or_folder"):
+        formats.append({"type": "folder"})
+    item = {"id": "game", "role": "game", "label": label, "formats": formats}
+    for key in ("dumps", "check", "into", "name"):
+        if game.get(key):
+            item[key] = game[key]
+    return item
 
 
 def unsupported_reason(app):
