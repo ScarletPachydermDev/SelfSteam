@@ -282,7 +282,11 @@ PAGE_HEAD = """<!doctype html>
 // (PAGE_TAIL removes the class; the timeout is a safety net).
 if (localStorage.getItem("selfsteam-dark-mode") === "1") {
   document.documentElement.className += " ss-dark-pending";
-  setTimeout(function () { document.documentElement.classList.remove("ss-dark-pending"); }, 1500);
+  // Counted from when the page has fully arrived, so a slow page can't
+  // show before Dark Reader runs.
+  document.addEventListener("DOMContentLoaded", function () {
+    setTimeout(function () { document.documentElement.classList.remove("ss-dark-pending"); }, 1500);
+  });
 }
 </script>
 <style>html.ss-dark-pending { background: #181a1b; } html.ss-dark-pending body { visibility: hidden; }</style>
