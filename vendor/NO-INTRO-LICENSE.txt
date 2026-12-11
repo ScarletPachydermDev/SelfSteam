@@ -1,0 +1,13 @@
+no-intro-crc.json.gz
+
+A table of CRC32 checksums and game names, made by tools/build_nointro.py
+from the No-Intro DAT files in libretro-database
+(https://github.com/libretro/libretro-database, metadat/no-intro).
+
+Those DAT files are licensed under the Creative Commons
+Attribution-ShareAlike 4.0 International license (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+The names and checksums are the work of the No-Intro project
+(https://no-intro.org). This derived table is shared under the same
+license. Changes: only each game's name and its files' CRC32 are kept.

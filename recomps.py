@@ -339,6 +339,49 @@ def _label_region(item):
     return _REGION_WORDS[m.group(1).lower()] if m else ""
 
 
+_NOINTRO = None
+
+
+def _nointro():
+    """CRC32 -> No-Intro name (vendor/no-intro-crc.json.gz, built by
+    tools/build_nointro.py), loaded once."""
+    global _NOINTRO
+    if _NOINTRO is None:
+        import gzip
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "no-intro-crc.json.gz")
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                _NOINTRO = json.load(f)
+        except (OSError, ValueError):
+            _NOINTRO = {}
+    return _NOINTRO
+
+
+def version_label(nointro_name):
+    """'Donkey Kong Country (USA) (Rev 2)' -> 'USA v1.2': the region and
+    the revision, counted the way ROM names online count it (v1.0 is
+    the first release, which No-Intro leaves unmarked)."""
+    tags = re.findall(r"\(([^)]*)\)", nointro_name)
+    if not tags:
+        return nointro_name
+    region = tags[0]
+    version = "v1.0"
+    for tag in tags[1:]:
+        m = re.fullmatch(r"Rev (\d+)", tag)
+        if m:
+            version = f"v1.{m.group(1)}"
+        elif re.fullmatch(r"Rev [A-Z]", tag) or re.fullmatch(r"v\d+(\.\d+)*", tag):
+            version = tag
+    return f"{region} {version}"
+
+
+def _dump_label(dump):
+    """A listed dump as the page names it: from No-Intro by its CRC32
+    when known, else the name the recomp gives it."""
+    name = _nointro().get(str(dump.get("crc32", "")).lower())
+    return version_label(name) if name else (dump.get("name") or "")
+
+
 def expected_copy(app, item):
     """What copy this input wants, for the page to show before picking:
     the exact dumps (their names carry region and version), else the
@@ -346,10 +389,13 @@ def expected_copy(app, item):
     recomp's own description."""
     dumps = item.get("dumps") or []
     if dumps:
-        # A bare region ("USA") does not say which revision: its CRC32
-        # does, and is what ROM lists (No-Intro) search by.
-        return [(f"{d['name']} (CRC32 {str(d['crc32']).lower()})" if d.get("crc32") and len(d["name"]) < 12
-                 else d["name"]) for d in dumps if d.get("name")]
+        # Named from No-Intro where its CRC32 is known (the recomp's own
+        # name is often just a region). Byte-swapped copies of a known
+        # dump (same size: N64's .v64/.n64) are the same release.
+        known = {d.get("size"): _dump_label(d) for d in dumps
+                 if _nointro().get(str(d.get("crc32", "")).lower())}
+        labels = [known.get(d.get("size")) or _dump_label(d) for d in dumps]
+        return list(dict.fromkeys(label for label in labels if label))
     if item.get("sha256"):
         # An exact file: its name, from the path the recomp's help gives.
         m = re.search(r"[\w.-]+(?:/[\w.-]+)+", item.get("help") or "")
@@ -375,6 +421,16 @@ def expected_copy(app, item):
             out.append(f"{kind} {code}" + (f" ({region})" if region else ""))
         return out
     return []
+
+
+def _wrong_copy(app, item, crc):
+    """The error for a copy of the right size but not a listed dump,
+    naming what it is when No-Intro knows it."""
+    need = " or ".join(expected_copy(app, item))
+    found = _nointro().get(crc)
+    if found:
+        return f"This is the {version_label(found)} release; this recomp needs {need}"
+    return f"Not the copy this recomp needs ({need}): a modified or bad dump"
 
 
 def _archive_dump_check(app, item, path, exts):
@@ -438,12 +494,11 @@ def _archive_dump_check(app, item, path, exts):
         return None
     if size is None:
         return None
-    names = ", ".join(d.get("name", "?") for d in dumps)
     for d in dumps:
         if d.get("size") == size and str(d.get("crc32", "")).lower() == crc:
-            return True, f"Verified: {d.get('name', 'known dump')} (unpacked when you click Create)"
+            return True, f"Verified: {_dump_label(d)} (unpacked when you click Create)"
     if any(d.get("size") == size for d in dumps):
-        return False, f"Not the copy this recomp needs ({names}): another revision, region or a modified dump"
+        return False, _wrong_copy(app, item, crc)
     return None
 
 
@@ -512,11 +567,10 @@ def check_input(app, item, path):
         crc_hex = f"{crc:08x}"
         for d in dumps:
             if d.get("size") == size and str(d.get("crc32", "")).lower() == crc_hex:
-                return True, f"Verified: {d.get('name', 'known dump')}"
+                return True, f"Verified: {_dump_label(d)}"
         # Right size, wrong contents: another revision, a hack or a bad
         # dump, which these recomps refuse.
-        names = ", ".join(d.get("name", "?") for d in dumps)
-        return False, f"Not the copy this recomp needs ({names}): another revision, region or a modified dump"
+        return False, _wrong_copy(app, item, crc_hex)
     check = item.get("check") or {}
     ids = check.get("ids") or ([check["n64_id"]] if check.get("n64_id") else [])
     if ids and app.get("origin") == "n64" and ext != ".zip":
@@ -527,8 +581,7 @@ def check_input(app, item, path):
             return True, f"Game code {code} matches"
         return False, f"Game code {code}, expected {' or '.join(ids)}: wrong game or region"
     if dumps:
-        names = ", ".join(d.get("name", "?") for d in dumps)
-        return True, f"Not the copy this recomp lists ({names}): it may refuse to start"
+        return True, f"Not the copy this recomp lists ({' or '.join(expected_copy(app, item))}): it may refuse to start"
     return True, "Picked (SelfSteam cannot check this kind of copy yet)"
 
 
