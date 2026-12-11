@@ -7220,9 +7220,9 @@ def _rd_game_html(state, games, reports):
         trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
         # RL's page for it, on the right (a span: links can't sit in a button).
         rl = f"https://recomplauncher.com/game/{current['id']}"
-        trigger += (f'<span role="link" tabindex="0" title="Open on RecompLauncher" '
-                    f'style="margin-left:auto;display:inline-flex;padding:0.2rem 0.35rem;opacity:0.7;cursor:pointer;font-size:1.05rem" '
-                    f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(rl), quote=True)},\'_blank\',\'noopener\')">&#8599;</span>')
+        trigger += (f'<span role="link" tabindex="0" class="apps-card-homepage" title="Open its RecompLauncher page" '
+                    f'style="margin-left:auto;cursor:pointer;padding:0 0.3rem" '
+                    f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(rl), quote=True)},\'_blank\',\'noopener\')">{_EXTERNAL_LINK_ICON_SVG}</span>')
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
