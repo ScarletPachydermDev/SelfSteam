@@ -6667,6 +6667,7 @@ def _remove_recomp_files(appid):
            for s in shortcuts):
         return  # another shortcut still runs it
     for folder in (os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", rid),
+                   os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", ".unpacked", rid),
                    os.path.join(_RA_UPLOAD_DIR, "recomps", rid)):
         if os.path.isdir(folder):
             shutil.rmtree(folder, ignore_errors=True)
@@ -8051,13 +8052,6 @@ def _start_recomp_job(app, picked, name, art_urls):
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
                 kept[iid] = recomps.keep_input(app, item, path, on_progress)
-            # An uploaded file the recomp no longer reads (an archive now
-            # unpacked, a disc whose files were taken out or copied in) is
-            # deleted: its contents are kept in the recomp's own folder.
-            uploads = os.path.join(_RA_UPLOAD_DIR, "recomps", app_id) + os.sep
-            for iid, path in picked.items():
-                if path.startswith(uploads) and kept.get(iid) != path and os.path.isfile(path):
-                    os.remove(path)
             if (app.get("launcher") or {}).get("prepare"):
                 label = "Recompiling game, might take a few minutes"
                 _recomp_job_update(app_id, step=label)
@@ -8083,12 +8077,19 @@ def _start_recomp_job(app, picked, name, art_urls):
                 step = app["launcher"]["prepare"]
                 start = json.dumps(app["launcher"].get("start") or {})
                 if step.get("keeps_copy") and "{input:" not in start:
-                    unpacked = os.path.join(dest, "rom")
-                    if os.path.isdir(unpacked):
-                        shutil.rmtree(unpacked, ignore_errors=True)
+                    for unpacked in (os.path.join(dest, "rom"), recomps.unpacked_dir(app)):
+                        if os.path.isdir(unpacked):
+                            shutil.rmtree(unpacked, ignore_errors=True)
                     uploaded = os.path.join(_RA_UPLOAD_DIR, "recomps", app_id)
                     if os.path.isdir(uploaded):
                         shutil.rmtree(uploaded, ignore_errors=True)
+            # An uploaded file the recomp no longer reads (an archive now
+            # unpacked, a disc whose files were taken out or copied in) is
+            # deleted once setup worked (a failed one can be retried): its contents are kept in the recomp's own folder.
+            uploads = os.path.join(_RA_UPLOAD_DIR, "recomps", app_id) + os.sep
+            for iid, path in picked.items():
+                if path.startswith(uploads) and kept.get(iid) != path and os.path.isfile(path):
+                    os.remove(path)
             compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
             selections = {k: {"url": v} for k, v in art_urls.items() if v}
             # One shortcut, even for a collection: it opens the launcher the

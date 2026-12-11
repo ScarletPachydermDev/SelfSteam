@@ -882,12 +882,18 @@ def _copy_into(app, item, path):
     return target
 
 
+def unpacked_dir(app):
+    """Where picked archives are unpacked: beside the install, not in it
+    (some setup steps refuse a copy from inside their own folder)."""
+    return os.path.join(os.path.dirname(install_dir(app)), ".unpacked", app["id"])
+
+
 def _unpack_archive(app, item, path):
     exts, _f, _d = input_kinds(item)
     ext = os.path.splitext(path)[1].lower()
     if not archives.is_archive(path) or ext in exts:
         return path
-    out_dir = os.path.join(install_dir(app), "rom", item.get("id", "game"), archives._stem(path))
+    out_dir = os.path.join(unpacked_dir(app), item.get("id", "game"), archives._stem(path))
     if not os.path.isdir(out_dir):
         os.makedirs(os.path.dirname(out_dir), exist_ok=True)
         tmp = tempfile.mkdtemp(prefix=".unpacking-", dir=os.path.dirname(out_dir))
@@ -1084,6 +1090,8 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
             # "error <text>": the setup step's own reason, as RecompLauncher shows it.
             if line.startswith("error "):
                 reported = line[6:].strip()
+            elif line.startswith("wrong-input "):  # "wrong-input <input> <reason>"
+                reported = line.split(" ", 2)[-1].strip()
             on_line(line)
     code = proc.wait()
     if code != 0:
