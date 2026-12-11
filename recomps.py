@@ -346,7 +346,10 @@ def expected_copy(app, item):
     recomp's own description."""
     dumps = item.get("dumps") or []
     if dumps:
-        return [d.get("name") or "" for d in dumps if d.get("name")]
+        # A bare region ("USA") does not say which revision: its CRC32
+        # does, and is what ROM lists (No-Intro) search by.
+        return [(f"{d['name']} (CRC32 {str(d['crc32']).lower()})" if d.get("crc32") and len(d["name"]) < 12
+                 else d["name"]) for d in dumps if d.get("name")]
     if item.get("sha256"):
         # An exact file: its name, from the path the recomp's help gives.
         m = re.search(r"[\w.-]+(?:/[\w.-]+)+", item.get("help") or "")
