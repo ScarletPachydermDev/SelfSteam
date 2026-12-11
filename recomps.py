@@ -395,6 +395,28 @@ def _dump_label(dump):
     return label
 
 
+def folder_contents(item):
+    """For a folder input whose label names the games it must hold
+    ("Folder with your A (World) and B (USA) ROMs"): ["A (World)",
+    "B (USA)"]. Empty when it names fewer than two."""
+    exts, takes_file, takes_folder = input_kinds(item)
+    if takes_file or not takes_folder:
+        return []
+    # Only a plain list: "Folder with your <game (region)>, ... and
+    # <game (region)> ROMs/games/files" and nothing else.
+    m = re.fullmatch(r"\s*(?:a\s+)?folder\s+(?:with|holding|containing)\s+(?:your\s+)?(.+?)\s+(?:roms?|games?|files?)\.?\s*",
+                     item.get("label") or "", flags=re.I)
+    if not m:
+        return []
+    parts = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", m.group(1))
+    found = []
+    for part in parts:
+        if not re.fullmatch(r"[^():]{2,60}\([^()]{2,40}\)", part):
+            return []
+        found.append(part.strip())
+    return found if len(found) > 1 else []
+
+
 def expected_copy(app, item):
     """What copy this input wants, for the page to show before picking:
     the exact dumps (their names carry region and version), else the

@@ -7446,9 +7446,14 @@ def _rd_check_line(ok, message):
 
 
 def _rd_hint(app, item):
-    """One copy inline; several as a bullet list under "Needs one of"."""
-    copies = recomps.expected_copy(app, item) or [_rd_expected_text(app, item)]
-    if len(copies) == 1:
+    """One copy inline; several as a bullet list under "Needs one of";
+    a folder's several games under "Needs all of"."""
+    together = recomps.folder_contents(item)
+    copies = together or recomps.expected_copy(app, item) or [_rd_expected_text(app, item)]
+    if together:
+        items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in together)
+        body = f'<div>Needs all of:<ul class="rd-hint-list">{items}</ul></div>'
+    elif len(copies) == 1:
         body = f'<span>Needs: <b>{html.escape(copies[0])}</b></span>'
     else:
         items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in copies)
