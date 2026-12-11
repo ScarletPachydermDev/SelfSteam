@@ -613,6 +613,12 @@ def _program(app, dest, programs, values):
                 if not want_exe:
                     os.chmod(path, os.stat(path).st_mode | 0o111)
                 return path
+    # Some Linux releases ship the AppImage already unpacked: a folder
+    # with its AppRun entry point instead of the .AppImage file.
+    apprun = os.path.join(dest, "AppRun")
+    if not want_exe and os.path.isfile(apprun) and any(str(c).lower().endswith(".appimage") for c in programs):
+        os.chmod(apprun, os.stat(apprun).st_mode | 0o111)
+        return apprun
     raise RuntimeError(f"{app.get('name')}: none of {programs} found in the release")
 
 
