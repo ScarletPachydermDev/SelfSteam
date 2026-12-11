@@ -7241,7 +7241,7 @@ def _rd_inputs_html(state, app, picked):
         path = picked.get(iid)
         label = "Select file"
         hint = (f'<div class="rd-hint"><span class="rd-hint-i">i</span>'
-                f'<span>Expects: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
+                f'<span>Needs: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
         star = "" if item.get("optional") else ' <span class="required-asterisk">*</span>'
         optional = ' <span style="color:var(--text-dim);font-weight:400">(optional)</span>' if item.get("optional") else ""
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" '
