@@ -233,6 +233,11 @@ _NOT_LINUX_IDS = {
     # Prepare.cmd runs PowerShell (BioShock 2 is the same developer's kit).
     "bioshock360productrelease",
     "bioshock2360productrelease",
+    # Found by reading each Windows release's setup and start scripts
+    # (2026-12-11): all hand their work to PowerShell.
+    "ssx-recomp-2", "wwe-low-recomp", "opennighthawk", "mercenaries-recompiled-2",
+    "mercenaries-recompiled-3", "tfu-recomp-release", "sr2-recomp-release", "starfall",
+    "bomberman-ultra-live-recomp", "sws-recomp-release",
 }
 
 
