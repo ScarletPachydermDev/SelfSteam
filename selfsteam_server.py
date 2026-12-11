@@ -1248,6 +1248,42 @@ PAGE_TAIL = """</main>
 })();
 </script>
 <script>
+// Pages without tabs (Custom, Recomp/decomp) swap their panels in place
+// like the tab pages do: a link or search that stays on the same page
+// fetches it and replaces #selfsteam-page-columns and the Add form,
+// instead of reloading the whole page (no blink, no dark-mode flash).
+var SELFSTEAM_PAGE_SWAP_IDS = ["selfsteam-page-columns", "selfsteam-add-form-slot"];
+(function () {
+  if (!document.getElementById("selfsteam-page-columns")) return;
+  var samePage = function (url) { return url.origin === location.origin && url.pathname === location.pathname; };
+  var busy = function () {
+    var c = document.getElementById("selfsteam-page-columns");
+    if (c) c.style.opacity = "0.85";
+  };
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("#selfsteam-page-columns a[href]");
+    if (!a || a.getAttribute("onclick") || a.target || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var href = a.getAttribute("href");
+    if (!href || href.charAt(0) === "#" || href.indexOf("javascript:") === 0) return;
+    var url = new URL(href, location.href);
+    if (!samePage(url)) return;
+    e.preventDefault();
+    busy();
+    selfsteamTabFetch(url.pathname + url.search, SELFSTEAM_PAGE_SWAP_IDS);
+  });
+  document.addEventListener("submit", function (e) {
+    var form = e.target;
+    if (!form.closest || !form.closest("#selfsteam-page-columns")) return;
+    if ((form.getAttribute("method") || "get").toLowerCase() !== "get") return;
+    var url = new URL(form.getAttribute("action") || location.pathname, location.href);
+    if (!samePage(url)) return;
+    e.preventDefault();
+    busy();
+    selfsteamTabFetch(url.pathname + "?" + new URLSearchParams(new FormData(form)).toString(), SELFSTEAM_PAGE_SWAP_IDS);
+  });
+})();
+</script>
+<script>
 // Fourth deliberate JS exception (after dark mode, login auto-submit,
 // and the RetroArch console auto-submit): the RA Upload/host toggle
 // used to be a real navigation link, which meant a full-page reload --
@@ -5620,7 +5656,7 @@ def render_custom_page(cu_state, cu_candidates_by_category=None, cu_chosen=None,
 """
     return render(f"""
 <div id="selfsteam-add-form-slot">{add_form}</div>
-<div class="selfsteam-columns">
+<div class="selfsteam-columns" id="selfsteam-page-columns">
   <div class="selfsteam-left">{left}</div>
   <div class="selfsteam-middle">{middle_html}</div>
   <div class="selfsteam-right"><div class="card artwork-card">{right_content}</div></div>
@@ -7259,7 +7295,7 @@ def _rd_browser(state, app, picked, item):
     upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
     upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
-                    f'onchange="selfsteamShowUploading(\'{dom}\'); this.form.submit()"></form>') if takes_file else \
+                    f'onchange="selfsteamShowUploading(\'{dom}\'); selfsteamUploadFetch(this, SELFSTEAM_PAGE_SWAP_IDS)"></form>') if takes_file else \
                    '<div style="font-size:0.85rem;color:var(--text-dim)">This one is a folder; pick it on this device.</div>'
     up_on = source == "upload"
     return f"""
@@ -7548,7 +7584,7 @@ def render_rnd(params):
                     f'<input type="hidden" name="id" value="{html.escape(app["id"], quote=True)}">{hidden}</form>')
     body = f"""
 <div id="selfsteam-add-form-slot">{add_form}</div>
-<div class="selfsteam-columns">
+<div class="selfsteam-columns" id="selfsteam-page-columns">
   <div class="selfsteam-left">{_rd_left_html(state, games, reports, app, picked)}</div>
   <div class="selfsteam-middle">{_rd_middle_html(state, picked, matches, app)}</div>
   <div class="selfsteam-right"><div class="card artwork-card">{right}</div></div>
