@@ -225,6 +225,7 @@ def easy_setup_games():
             "game": app.get("game") or "",
             "origin": app.get("origin") or "other",
             "cover": app.get("cover") or app.get("grid") or "",
+            "icon": app.get("icon") or app.get("project_icon") or "",
             "blurb": app.get("blurb") or "",
             "reason": unsupported_reason(app),
             "version": str(app.get("version") or ""),

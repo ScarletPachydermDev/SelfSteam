@@ -7018,7 +7018,7 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"]
+_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
 # as the RetroArch tab). Consoles with no icon show their name alone.
@@ -7121,7 +7121,7 @@ def _rd_report_text(report):
     if not report or not report.get("n"):
         return "No reports"
     n = report["n"]
-    return f'{int(report.get("score") or 0)}% · {n} report{"" if n == 1 else "s"}'
+    return f'{int(report.get("score") or 0)}% working · {n} report{"" if n == 1 else "s"}'
 
 
 _RD_DOTS = {"runs": "🟢", "issues": "🟡", "broken": "🔴"}
@@ -7134,25 +7134,36 @@ def _rd_dot_char(report):
     return _RD_DOTS["runs"] if score >= 80 else _RD_DOTS["issues"] if score >= 50 else _RD_DOTS["broken"]
 
 
+def _rd_game_img(g):
+    if g.get("icon"):
+        return f'<img class="apps-card-icon" src="{html.escape(g["icon"], quote=True)}" alt="" loading="lazy">'
+    return '<span class="apps-card-icon" style="background:transparent"></span>'
+
+
 def _rd_game_html(state, games, reports):
-    """Click-to-open list like the console picker, but plain one-line
-    rows (no stripes): the game on the left, its report dot and score on
-    the right, which a native <select> option cannot lay out."""
+    """Same dropdown as the console picker: RL's icon, the project's
+    name, the original game underneath, and the report on the right."""
     console = state.get("rd_console")
     in_console = sorted((g for g in games if g["origin"] == console and not g["reason"]),
                         key=lambda g: g["name"].lower())
+
+    def text(g):
+        sub = g.get("game") or ""
+        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div>'
+                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + '</div>')
+
+    def status(g):
+        report = reports.get(g["id"])
+        return f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span>'
+
     rows = []
     for g in in_console:
-        report = reports.get(g["id"])
         href = _rd_url({"rd_console": console, "rd_game": g["id"]})
-        selected = " rd-row-selected" if g["id"] == state.get("rd_game") else ""
-        rows.append(f'<a class="rd-row{selected}" href="{html.escape(href, quote=True)}">'
-                    f'<span class="rd-row-name">{html.escape(g["name"])}</span>'
-                    f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span></a>')
+        rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
+                    f'style="text-decoration:none;color:inherit">{_rd_game_img(g)}{text(g)}{status(g)}</a>')
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
     if current:
-        trigger = (f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
-                   f'<span class="rd-status">{_rd_dot(reports.get(current["id"]))}{html.escape(_rd_report_text(reports.get(current["id"])))}</span>')
+        trigger = _rd_game_img(current) + text(current) + status(current)
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
@@ -7261,12 +7272,30 @@ def _rd_inputs_html(state, app, picked):
         folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
         if not os.path.isdir(folder):
             folder = _HOME_DIR
+        dom = f"rd-{iid}-source"
+        source = state.get("rd_source") or "local"
+        exts, takes_file, _folder = recomps.input_kinds(item)
+        accept = ",".join(sorted(set(exts) | {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"})) if exts else ""
+        upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
+        upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
+                        f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
+                        f'onchange="selfsteamShowUploading(\'{dom}\'); this.form.submit()"></form>') if takes_file else \
+                       '<div style="font-size:0.85rem;color:var(--text-dim)">This one is a folder; pick it on this device.</div>'
+        up_on = source == "upload"
         out.append(f"""
   <div class="field-group">
-    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}</label>
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
+      <span id="{dom}-upload-status" class="upload-status" style="display:none">Uploading<span class="spinner"></span></span></label>
+    <div class="source-toggle">
+      <a class="{"source-label active" if up_on else "source-label"}" href="javascript:void(0)" id="{dom}-upload-label" onclick="selfsteamToggleSource('{dom}', 'upload', 'rd_source')">Upload</a>
+      <a class="{"source-label" if up_on else "source-label active"}" href="javascript:void(0)" id="{dom}-local-label" onclick="selfsteamToggleSource('{dom}', 'local', 'rd_source')">{html.escape(_hostname())}</a>
+    </div>
+    <div id="{dom}-upload-panel" style="display:{"" if up_on else "none"};margin-top:0.6rem">{upload_panel}</div>
+    <div id="{dom}-local-panel" style="display:{"none" if up_on else ""}">
     <div class="picker-location-row"><div class="breadcrumbs">{_rd_breadcrumbs(state, picked, iid, folder)}</div>
       {_rd_location_button(state, picked, iid, folder)}</div>
     <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
+    </div>
   </div>""")
     return "".join(out), all_ok
 
@@ -7391,8 +7420,6 @@ def render_rnd(params):
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
 .rd-status { margin-left:auto; padding-left:12px; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.8rem; opacity:0.85; }
 #rd-console-picker .apps-card-icon { object-fit: contain; }
-#rd-game-picker .console-picker-trigger { min-height: 44px; }
-#rd-game-panel { gap: 0; padding: 0.3rem; }
 .rd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: 0.9rem; }
 .rd-row:hover, .rd-row:focus { background: rgba(126,87,194,0.12); }
 .rd-row-selected { font-weight: 700; }
@@ -8267,6 +8294,13 @@ class Handler(BaseHTTPRequestHandler):
                 self._redirect("/login")
                 return
             self._handle_ra_upload()
+            return
+
+        if parsed.path == "/recomps/upload":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            self._handle_rd_upload()
             return
 
         if parsed.path == "/new/upload-em":
@@ -9221,6 +9255,37 @@ class Handler(BaseHTTPRequestHandler):
             overrides["ra_sgdb_cleared"] = ""
             overrides["ra_name_cleared"] = ""
         self._redirect(_ra_url("/new", ra_state, **overrides))
+
+    def _handle_rd_upload(self):
+        """Recomp/decomp game copies: streamed to disk like the other
+        tabs' uploads, then picked for the input named by slot."""
+        params = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        slot = (params.get("slot") or [""])[0]
+        state = _rd_state(params)
+        app = recomps.find(state.get("rd_game") or "")
+        if not app or slot not in [i.get("id", "game") for i in recomps.shown_inputs(app)]:
+            self._send_html(render("<p>Invalid upload slot</p>"), status=400)
+            return
+        length = int(self.headers.get("Content-Length", 0))
+        space_error = _upload_space_error(length)
+        if space_error:
+            self.close_connection = True
+            self._send_html(render_done("Upload", ok=False, error=space_error))
+            return
+        dest_dir = os.path.join(_RA_UPLOAD_DIR, "recomps", app["id"])
+        os.makedirs(dest_dir, exist_ok=True)
+        fd, tmp_path = tempfile.mkstemp(dir=dest_dir, prefix=".upload-")
+        os.close(fd)
+        try:
+            filename = multipart_upload.save_uploaded_file(self.rfile, self.headers.get("Content-Type", ""), length, tmp_path)
+        except (ValueError, OSError):
+            os.remove(tmp_path)
+            self._send_html(render_done("Upload", ok=False, error="Upload failed -- please try again"))
+            return
+        dest_path = os.path.join(dest_dir, os.path.basename(filename) if filename else os.path.basename(tmp_path))
+        os.replace(tmp_path, dest_path)
+        picked = {**_rd_picked(app, params), slot: dest_path}
+        self._redirect(_rd_url(state, picked, rd_pick="", rd_dir="", rd_source="upload"))
 
     def _handle_em_upload(self):
         # Same streaming-upload approach as _handle_ra_upload -- see its
