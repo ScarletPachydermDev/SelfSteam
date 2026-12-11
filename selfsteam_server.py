@@ -7144,12 +7144,14 @@ def _rd_game_html(state, games, reports):
     """Same dropdown as the console picker: RL's icon, the project's
     name, the original game underneath, and the report on the right."""
     console = state.get("rd_console")
+    # Listed by the game's name, with the project's name underneath.
+    title = lambda g: g.get("game") or g["name"]
     in_console = sorted((g for g in games if g["origin"] == console and not g["reason"]),
-                        key=lambda g: g["name"].lower())
+                        key=lambda g: (title(g).lower(), g["name"].lower()))
 
     def text(g):
-        sub = g.get("game") or ""
-        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(g["name"])}</div>'
+        sub = g["name"] if g.get("game") and g["name"] != g["game"] else ""
+        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(title(g))}</div>'
                 + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + '</div>')
 
     def status(g):
@@ -7164,7 +7166,7 @@ def _rd_game_html(state, games, reports):
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
     if current:
         # Picked: icon and name only, like the Emulators tab's picker.
-        trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
+        trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
