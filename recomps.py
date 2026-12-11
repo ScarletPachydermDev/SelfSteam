@@ -222,6 +222,9 @@ _NOT_LINUX_IDS = {
     # Its setup builds both games with PowerShell and Microsoft's C++
     # Build Tools (Visual Studio 2022).
     "supermonacoduo-remix-recomp",
+    # Its setup runs build scripts through Windows PowerShell 5.1, which
+    # Proton does not have.
+    "star-fox-assault-recomp",
 }
 
 
