@@ -1047,13 +1047,17 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, text=True, errors="replace", cwd=dest,
                             env={**os.environ, **env})
+    reported = None
     for line in proc.stdout:
         line = line.rstrip()
         if line:
+            # "error <text>": the setup step's own reason, as RecompLauncher shows it.
+            if line.startswith("error "):
+                reported = line[6:].strip()
             on_line(line)
     code = proc.wait()
     if code != 0:
-        raise RuntimeError(f"Setup step failed (exit code {code})")
+        raise RuntimeError(f"Setup failed: {reported}" if reported else f"Setup step failed (exit code {code})")
     missing = [p for p in done if not os.path.exists(p)]
     if missing:
         raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
