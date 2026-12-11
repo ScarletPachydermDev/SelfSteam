@@ -215,7 +215,19 @@ def _game_as_input(game):
     return item
 
 
+# Recomps found not to work on Linux, even through Proton: their setup
+# needs something only Windows has. Listed greyed out with this label.
+NOT_LINUX = "Not Linux compatible"
+_NOT_LINUX_IDS = {
+    # Its setup builds both games with PowerShell and Microsoft's C++
+    # Build Tools (Visual Studio 2022).
+    "supermonacoduo-remix-recomp",
+}
+
+
 def unsupported_reason(app):
+    if app.get("id") in _NOT_LINUX_IDS:
+        return NOT_LINUX
     launcher = app.get("launcher") or {}
     if platform(app) is None:
         return "No Linux or Windows build"

@@ -7303,7 +7303,7 @@ def _rd_game_html(state, games, reports):
     console = state.get("rd_console")
     # Listed by the game's name, with the project's name underneath.
     title = lambda g: g.get("game") or g["name"]
-    in_console = sorted((g for g in games if g["origin"] == console and not g["reason"]),
+    in_console = sorted((g for g in games if g["origin"] == console and g["reason"] in (None, recomps.NOT_LINUX)),
                         key=lambda g: (title(g).lower(), g["name"].lower()))
 
     def text(g):
@@ -7317,6 +7317,12 @@ def _rd_game_html(state, games, reports):
 
     rows = []
     for g in in_console:
+        if g["reason"]:
+            # Known not to work here: shown greyed out, not pickable.
+            rows.append(f'<div class="apps-card console-picker-row" style="opacity:0.45;cursor:not-allowed" '
+                        f'title="{html.escape(g["reason"], quote=True)}">{_rd_game_img(g)}{text(g)}'
+                        f'<span class="rd-status">{html.escape(g["reason"])}</span></div>')
+            continue
         href = _rd_url({"rd_console": console, "rd_game": g["id"]})
         rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
                     f'style="text-decoration:none;color:inherit">{_rd_game_img(g)}{text(g)}{status(g)}</a>')
