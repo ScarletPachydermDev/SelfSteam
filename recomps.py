@@ -228,6 +228,8 @@ _NOT_LINUX_IDS = {
     # Their setup .cmd runs a PowerShell script (the same kit for both).
     "baroque-saturnrecomp",
     "virus-saturnrecomp",
+    # Sets up fine, but Play hands the game to a PowerShell script.
+    "rayman3-hd-recompiled",
 }
 
 
