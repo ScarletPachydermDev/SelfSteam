@@ -225,6 +225,9 @@ _NOT_LINUX_IDS = {
     # Its setup runs build scripts through Windows PowerShell 5.1, which
     # Proton does not have.
     "star-fox-assault-recomp",
+    # Their setup .cmd runs a PowerShell script (the same kit for both).
+    "baroque-saturnrecomp",
+    "virus-saturnrecomp",
 }
 
 
@@ -750,6 +753,9 @@ def install(app, step=lambda _msg: None):
         if name.endswith(".zip"):
             with zipfile.ZipFile(archive) as z:
                 for info in z.infolist():
+                    # Zips made on Windows can store "kit\\game\\x" paths;
+                    # Linux would keep the backslashes in one file name.
+                    info.filename = info.filename.replace("\\", "/")
                     z.extract(info, files)
                     mode = info.external_attr >> 16
                     if mode & 0o111:
@@ -1045,6 +1051,13 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
            "DISPLAY": ":0", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
     env.update({k: _fill(str(v), arg_values) for k, v in (step.get("env") or {}).items()})
     command = [program, *args]
+    if windows and program.lower().endswith((".cmd", ".bat")):
+        # Proton's powershell.exe is a stub that does nothing and exits 0:
+        # a script handing its work to PowerShell "succeeds" having built
+        # nothing.
+        with open(program, "rb") as f:
+            if b"powershell" in f.read().lower():
+                raise RuntimeError(f"{NOT_LINUX}: setup needs Windows PowerShell")
     if windows:
         proton = proton_path()
         if not proton:
