@@ -7135,21 +7135,27 @@ def _rd_dot_char(report):
 
 
 def _rd_game_html(state, games, reports):
-    """A native <select>, like the RetroArch tab's Core dropdown. Each
-    option: the game, then its report dot and score."""
+    """Click-to-open list like the console picker, but plain one-line
+    rows (no stripes): the game on the left, its report dot and score on
+    the right, which a native <select> option cannot lay out."""
     console = state.get("rd_console")
-    in_console = [g for g in games if g["origin"] == console]
-    in_console.sort(key=lambda g: (g["reason"] is not None, g["name"].lower()))
-    options = ['<option value="" disabled' + ("" if state.get("rd_game") else " selected") + '>Pick a game</option>']
+    in_console = sorted((g for g in games if g["origin"] == console and not g["reason"]),
+                        key=lambda g: g["name"].lower())
+    rows = []
     for g in in_console:
         report = reports.get(g["id"])
-        if g["reason"]:
-            continue  # only games SelfSteam can set up
         href = _rd_url({"rd_console": console, "rd_game": g["id"]})
-        selected = " selected" if g["id"] == state.get("rd_game") else ""
-        options.append(f'<option value="{html.escape(href, quote=True)}"{selected}>{html.escape(g["name"])}  ·  '
-                       f'{_rd_dot_char(report)} {html.escape(_rd_report_text(report))}</option>')
-    return f'<select id="rd-game-select" onchange="if (this.value) location.href = this.value">{"".join(options)}</select>'
+        selected = " rd-row-selected" if g["id"] == state.get("rd_game") else ""
+        rows.append(f'<a class="rd-row{selected}" href="{html.escape(href, quote=True)}">'
+                    f'<span class="rd-row-name">{html.escape(g["name"])}</span>'
+                    f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span></a>')
+    current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
+    if current:
+        trigger = (f'<span class="console-picker-name">{html.escape(current["name"])}</span>'
+                   f'<span class="rd-status">{_rd_dot(reports.get(current["id"]))}{html.escape(_rd_report_text(reports.get(current["id"])))}</span>')
+    else:
+        trigger = '<span class="console-picker-placeholder">Pick a game</span>'
+    return _rd_dropdown("rd-game", trigger, "".join(rows))
 
 
 def _rd_expected_text(app, item):
@@ -7269,7 +7275,7 @@ def _rd_left_html(state, games, reports, app, picked):
     parts = [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
     ready = False
     if state.get("rd_console"):
-        parts.append(f'<div class="field-group"><label class="field-label" for="rd-game-select">Game <span class="required-asterisk">*</span></label>'
+        parts.append(f'<div class="field-group"><label class="field-label">Game <span class="required-asterisk">*</span></label>'
                      f'{_rd_game_html(state, games, reports)}</div>')
     if app:
         inputs_html, ready = _rd_inputs_html(state, app, picked)
@@ -7385,6 +7391,12 @@ def render_rnd(params):
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
 .rd-status { margin-left:auto; padding-left:12px; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.8rem; opacity:0.85; }
 #rd-console-picker .apps-card-icon { object-fit: contain; }
+#rd-game-picker .console-picker-trigger { min-height: 44px; }
+#rd-game-panel { gap: 0; padding: 0.3rem; }
+.rd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: 0.9rem; }
+.rd-row:hover, .rd-row:focus { background: rgba(126,87,194,0.12); }
+.rd-row-selected { font-weight: 700; }
+.rd-row-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Wordmark logos need more width than a square; white ones are shown
    black on the light page (Dark Reader's own css below undoes it). */
 #rd-console-picker .apps-card-icon.rd-mono { filter: invert(1); background: transparent; }
