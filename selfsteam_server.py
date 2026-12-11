@@ -7455,16 +7455,6 @@ def _rd_left_html(state, games, reports, app, picked):
             # files are picked are the ones playable there.
             ready_ids = {g["id"] for g in recomps.ready_games(app, picked)}
             ready = ready and bool(ready_ids)
-            titles = {i.get("id", "game"): _rd_title(i, i.get("id", "")) for i in recomps.inputs(app)}
-            rows = []
-            for g in collection:
-                if g["id"] in ready_ids:
-                    rows.append(f'<li><b>{html.escape(g.get("name") or g["id"])}</b> &#10003;</li>')
-                else:
-                    needs = ", ".join(titles.get(i, i) for i in (g.get("inputs") or []) if not picked.get(i))
-                    rows.append(f'<li>{html.escape(g.get("name") or g["id"])} <span style="opacity:0.75">(needs {html.escape(needs)})</span></li>')
-            parts.append(f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>A collection: the shortcut opens its '
-                         f'launcher, where you pick a game. Playable with your files:<ul class="rd-hint-list">{"".join(rows)}</ul></div></div>')
         # The shortcut is named after the game, not the project.
         name = app.get("game") or app.get("name") or app["id"]
         parts.append(f"""<div class="selfsteam-spacer"></div>
