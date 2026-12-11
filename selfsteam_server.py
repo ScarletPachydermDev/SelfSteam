@@ -7743,6 +7743,19 @@ def _start_recomp_job(app, picked, name, art_urls):
                     _recomp_job_update(app_id, line=line)
 
                 recomps.prepare(app, dest, kept, on_line=on_line)
+                # A setup step that keeps its own copy of the games (and a
+                # start that names no input) no longer needs what SelfSteam
+                # unpacked from archives or got as uploads: deleted, to
+                # not hold every game twice. Files picked in place stay.
+                step = app["launcher"]["prepare"]
+                start = json.dumps(app["launcher"].get("start") or {})
+                if step.get("keeps_copy") and "{input:" not in start:
+                    unpacked = os.path.join(dest, "rom")
+                    if os.path.isdir(unpacked):
+                        shutil.rmtree(unpacked, ignore_errors=True)
+                    uploaded = os.path.join(_RA_UPLOAD_DIR, "recomps", app_id)
+                    if os.path.isdir(uploaded):
+                        shutil.rmtree(uploaded, ignore_errors=True)
             compat_tool = "proton_experimental" if recomps.platform(app) == "windows" else None
             selections = {k: {"url": v} for k, v in art_urls.items() if v}
             # One shortcut, even for a collection: it opens the launcher the
