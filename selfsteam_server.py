@@ -7258,6 +7258,18 @@ def _rd_browser(state, app, picked, item):
     </div>"""
 
 
+def _rd_check_line(ok, message):
+    """Only warnings and errors get a line under a picked file: an error
+    (red) or an accepted copy that is not the listed one (amber)."""
+    if not message:
+        return ""
+    if not ok:
+        return f'<div style="font-size:0.8rem;margin-top:0.3rem;color:#e53935">{html.escape(message)}</div>'
+    if "may refuse" in message:
+        return f'<div style="font-size:0.8rem;margin-top:0.3rem;color:#ef6c00">{html.escape(message)}</div>'
+    return ""
+
+
 def _rd_hint(app, item):
     """One copy inline; several as a bullet list under "Needs one of"."""
     copies = recomps.expected_copy(app, item) or [_rd_expected_text(app, item)]
@@ -7291,8 +7303,7 @@ def _rd_optional_html(state, app, picked, item):
         chevron = f'<span class="dlc-add-row-chevron">{_CHEVRON_UP_ICON_SVG}</span>' if is_open else ""
         add = (f'<a href="{html.escape(href, quote=True)}" class="dlc-added-row dlc-add-row" '
                f'title="{"Hide picker" if is_open else "Add " + title}">+{chevron}</a>')
-    check = (f'<div style="font-size:0.8rem;margin-top:0.3rem;color:{"var(--text-dim)" if ok else "#e53935"}">{html.escape(message)}</div>'
-             if message else "")
+    check = _rd_check_line(ok, message)
     return f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
@@ -7333,7 +7344,7 @@ def _rd_inputs_html(state, app, picked):
       <span class="selected-file-name">&#10003; {html.escape(os.path.basename(path.rstrip("/")))}</span>
       <a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file">{_X_ICON_SVG}</a>
     </label>
-    <div style="font-size:0.8rem;color:{"var(--text-dim)" if ok else "#e53935"}">{html.escape(message)}</div>
+    {_rd_check_line(ok, message)}
   </div>""")
             continue
         all_ok = False
