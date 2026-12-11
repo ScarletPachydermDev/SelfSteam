@@ -7229,28 +7229,97 @@ def _rd_list_rows(state, picked, item, folder):
     return "".join(rows) or '<div class="row" style="color:var(--text-dim)">Nothing here.</div>'
 
 
+def _rd_browser(state, app, picked, item):
+    """The Upload / this-device picker body, the same as every tab's."""
+    iid = item.get("id", "game")
+    folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
+    if not os.path.isdir(folder):
+        folder = _HOME_DIR
+    dom = f"rd-{iid}-source"
+    source = state.get("rd_source") or "local"
+    exts, takes_file, _folder = recomps.input_kinds(item)
+    accept = ",".join(sorted(set(exts) | {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"})) if exts else ""
+    upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
+    upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
+                    f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
+                    f'onchange="selfsteamShowUploading(\'{dom}\'); this.form.submit()"></form>') if takes_file else \
+                   '<div style="font-size:0.85rem;color:var(--text-dim)">This one is a folder; pick it on this device.</div>'
+    up_on = source == "upload"
+    return f"""
+    <div class="source-toggle">
+      <a class="{"source-label active" if up_on else "source-label"}" href="javascript:void(0)" id="{dom}-upload-label" onclick="selfsteamToggleSource('{dom}', 'upload', 'rd_source')">Upload</a>
+      <a class="{"source-label" if up_on else "source-label active"}" href="javascript:void(0)" id="{dom}-local-label" onclick="selfsteamToggleSource('{dom}', 'local', 'rd_source')">{html.escape(_hostname())}</a>
+    </div>
+    <div id="{dom}-upload-panel" style="display:{"" if up_on else "none"};margin-top:0.6rem">{upload_panel}</div>
+    <div id="{dom}-local-panel" style="display:{"none" if up_on else ""}">
+    <div class="picker-location-row"><div class="breadcrumbs">{_rd_breadcrumbs(state, picked, iid, folder)}</div>
+      {_rd_location_button(state, picked, iid, folder)}</div>
+    <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
+    </div>"""
+
+
+def _rd_hint(app, item):
+    return (f'<div class="rd-hint"><span class="rd-hint-i">i</span>'
+            f'<span>Needs: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
+
+
+def _rd_optional_html(state, app, picked, item):
+    """An optional input (add-on discs, DLC), shown like the Emulators
+    tab's DLC & Updates list: picked files as rows with an X, and a
+    trailing "+" row that opens and closes the picker."""
+    iid = item.get("id", "game")
+    path = picked.get(iid)
+    title = "DLC" if item.get("role") == "dlc" else "Extra file"
+    dom = f"rd-{iid}-source"
+    rows, ok, message = "", True, ""
+    if path and os.path.exists(path):
+        ok, message = recomps.check_input(app, item, path)
+        remove = _rd_url(state, {k: v for k, v in picked.items() if k != iid}, rd_pick="", rd_dir="")
+        rows = (f'<div class="dlc-added-row"><span style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+                f'{html.escape(os.path.basename(path.rstrip("/")))}</span>'
+                f'<a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file">{_X_ICON_SVG}</a></div>')
+    is_open = state.get("rd_pick") == iid and not rows
+    add = ""
+    if not rows:  # one file per input: the "+" goes once it's filled
+        href = _rd_url(state, picked, rd_pick=("" if is_open else iid), rd_dir="")
+        chevron = f'<span class="dlc-add-row-chevron">{_CHEVRON_UP_ICON_SVG}</span>' if is_open else ""
+        add = (f'<a href="{html.escape(href, quote=True)}" class="dlc-added-row dlc-add-row" '
+               f'title="{"Hide picker" if is_open else "Add " + title}">+{chevron}</a>')
+    check = (f'<div style="font-size:0.8rem;margin-top:0.3rem;color:{"var(--text-dim)" if ok else "#e53935"}">{html.escape(message)}</div>'
+             if message else "")
+    return f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
+      <span style="flex:0 1 auto;min-width:0">{title} (optional)</span>
+      <span id="{dom}-upload-status" class="upload-status" style="display:none">Uploading<span class="spinner"></span></span>
+    </label>
+    <div class="picker-list"><div class="dlc-added-list">{rows}{add}</div></div>
+    {check}
+    {_rd_browser(state, app, picked, item) if is_open else ""}
+    {_rd_hint(app, item)}
+  </div>""", ok
+
+
 def _rd_inputs_html(state, app, picked):
-    """One picker per input, the same look as the RetroArch tab's: the
-    label says which copy (region, version) is expected; once a file is
-    picked, its name and an X replace the browser. Returns (html, every
-    required input ok)."""
-    pick = state.get("rd_pick")
+    """Required inputs: one picker each, like the RetroArch tab's; once
+    a file is picked, its name and an X replace the browser. Optional
+    ones are lists like the Emulators tab's DLC & Updates. Returns
+    (html, every input picked is ok and every required one is given)."""
     out, all_ok = [], True
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
+        if item.get("optional"):
+            block, ok = _rd_optional_html(state, app, picked, item)
+            out.append(block)
+            all_ok = all_ok and ok
+            continue
         path = picked.get(iid)
-        label = "Select file"
-        hint = (f'<div class="rd-hint"><span class="rd-hint-i">i</span>'
-                f'<span>Needs: <b>{html.escape(_rd_expected_text(app, item))}</b></span></div>')
-        star = "" if item.get("optional") else ' <span class="required-asterisk">*</span>'
-        optional = ' <span style="color:var(--text-dim);font-weight:400">(optional)</span>' if item.get("optional") else ""
-        label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" '
-                      f'title="{label}">{label}{star}{optional}</span>')
+        label_span = ('<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
+                      'Select file <span class="required-asterisk">*</span></span>')
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
-            without = {k: v for k, v in picked.items() if k != iid}
-            remove = _rd_url(state, without, rd_pick="", rd_dir="")
+            remove = _rd_url(state, {k: v for k, v in picked.items() if k != iid}, rd_pick="", rd_dir="")
             out.append(f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
@@ -7261,46 +7330,14 @@ def _rd_inputs_html(state, app, picked):
     <div style="font-size:0.8rem;color:{"var(--text-dim)" if ok else "#e53935"}">{html.escape(message)}</div>
   </div>""")
             continue
-        if not item.get("optional"):
-            all_ok = False
-            pick = pick or iid
-        if pick != iid:
-            out.append(f"""
-  <div class="field-group">
-    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
-      <a href="{html.escape(_rd_url(state, picked, rd_pick=iid), quote=True)}" style="margin-left:auto;font-weight:400;font-size:0.85rem">Pick</a>
-    </label>
-    {hint}
-  </div>""")
-            continue
-        folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
-        if not os.path.isdir(folder):
-            folder = _HOME_DIR
+        all_ok = False
         dom = f"rd-{iid}-source"
-        source = state.get("rd_source") or "local"
-        exts, takes_file, _folder = recomps.input_kinds(item)
-        accept = ",".join(sorted(set(exts) | {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"})) if exts else ""
-        upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
-        upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
-                        f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
-                        f'onchange="selfsteamShowUploading(\'{dom}\'); this.form.submit()"></form>') if takes_file else \
-                       '<div style="font-size:0.85rem;color:var(--text-dim)">This one is a folder; pick it on this device.</div>'
-        up_on = source == "upload"
         out.append(f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
       <span id="{dom}-upload-status" class="upload-status" style="display:none">Uploading<span class="spinner"></span></span></label>
-    <div class="source-toggle">
-      <a class="{"source-label active" if up_on else "source-label"}" href="javascript:void(0)" id="{dom}-upload-label" onclick="selfsteamToggleSource('{dom}', 'upload', 'rd_source')">Upload</a>
-      <a class="{"source-label" if up_on else "source-label active"}" href="javascript:void(0)" id="{dom}-local-label" onclick="selfsteamToggleSource('{dom}', 'local', 'rd_source')">{html.escape(_hostname())}</a>
-    </div>
-    <div id="{dom}-upload-panel" style="display:{"" if up_on else "none"};margin-top:0.6rem">{upload_panel}</div>
-    <div id="{dom}-local-panel" style="display:{"none" if up_on else ""}">
-    <div class="picker-location-row"><div class="breadcrumbs">{_rd_breadcrumbs(state, picked, iid, folder)}</div>
-      {_rd_location_button(state, picked, iid, folder)}</div>
-    <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
-    </div>
-    {hint}
+    {_rd_browser(state, app, picked, item)}
+    {_rd_hint(app, item)}
   </div>""")
     return "".join(out), all_ok
 
