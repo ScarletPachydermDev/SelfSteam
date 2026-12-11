@@ -7352,7 +7352,10 @@ def _rd_expected_text(app, item):
     expected = recomps.expected_copy(app, item)
     if expected:
         return " or ".join(expected)
-    label = re.sub(r"^your\s+", "", (item.get("label") or "").strip(), flags=re.I)
+    # The recomp's own description, cut to what to bring: its first
+    # sentence, without "Your own".
+    label = re.sub(r"^(your\s+)?(own\s+)?", "", (item.get("label") or "").strip(), flags=re.I)
+    label = re.split(r"(?<=[^.\s]{2})\.\s", label, maxsplit=1)[0].rstrip(".")
     return (label[:1].upper() + label[1:]) if label else (item.get("id") or "Game")
 
 
@@ -7474,11 +7477,9 @@ def _rd_hint(app, item):
     if together:
         items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in together)
         body = f'<div>Needs folder with:<ul class="rd-hint-list">{items}</ul></div>'
-    elif len(copies) == 1:
-        body = f'<span>Needs: <b>{html.escape(copies[0])}</b></span>'
     else:
         items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in copies)
-        body = f'<div>Needs one of:<ul class="rd-hint-list">{items}</ul></div>'
+        body = f'<div>{"Needs:" if len(copies) == 1 else "Needs one of:"}<ul class="rd-hint-list">{items}</ul></div>'
     if item.get("help"):
         body = f'<div>{body}<div class="rd-hint-help">{html.escape(item["help"])}</div></div>'
     return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
