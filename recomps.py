@@ -315,7 +315,8 @@ def expected_copy(app, item):
         out = []
         for code in ids:
             region = _code_region(app, code)
-            out.append(f"Code {code}" + (f" ({region})" if region else ""))
+            kind = "Title ID" if app.get("origin") in ("x360", "xbox") else "Code"
+            out.append(f"{kind} {code}" + (f" ({region})" if region else ""))
         return out
     return []
 

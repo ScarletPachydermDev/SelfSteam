@@ -7311,6 +7311,14 @@ def _rd_browser(state, app, picked, item):
     </div>"""
 
 
+def _rd_title(item, fallback="Select file"):
+    """The recomp's own short name for an input ("Your Angry Birds
+    Trilogy disc image"), or a plain fallback when its label is a long
+    sentence."""
+    label = (item.get("label") or "").strip().rstrip(".")
+    return label if label and len(label) <= 60 else fallback
+
+
 def _rd_check_line(ok, message):
     """Only warnings and errors get a line under a picked file: an error
     (red) or an accepted copy that is not the listed one (amber)."""
@@ -7331,6 +7339,8 @@ def _rd_hint(app, item):
     else:
         items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in copies)
         body = f'<div>Needs one of:<ul class="rd-hint-list">{items}</ul></div>'
+    if item.get("help"):
+        body = f'<div>{body}<div class="rd-hint-help">{html.escape(item["help"])}</div></div>'
     return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
 
 
@@ -7340,7 +7350,7 @@ def _rd_optional_html(state, app, picked, item):
     trailing "+" row that opens and closes the picker."""
     iid = item.get("id", "game")
     path = picked.get(iid)
-    title = "DLC" if item.get("role") == "dlc" else "Extra file"
+    title = _rd_title(item, "DLC" if item.get("role") == "dlc" else "Extra file")
     dom = f"rd-{iid}-source"
     rows, ok, message = "", True, ""
     if path and os.path.exists(path):
@@ -7376,6 +7386,11 @@ def _rd_inputs_html(state, app, picked):
     ones are lists like the Emulators tab's DLC & Updates. Returns
     (html, every input picked is ok and every required one is given)."""
     out, all_ok = [], True
+    required = [i for i in recomps.shown_inputs(app) if not i.get("optional")]
+    pending = [i.get("id", "game") for i in required
+               if not (picked.get(i.get("id", "game")) and os.path.exists(picked[i.get("id", "game")]))]
+    # One picker open at a time: the one asked for, else the first still missing.
+    open_id = state.get("rd_pick") if state.get("rd_pick") in pending else (pending[0] if pending else "")
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
         if item.get("optional"):
@@ -7384,8 +7399,9 @@ def _rd_inputs_html(state, app, picked):
             all_ok = all_ok and ok
             continue
         path = picked.get(iid)
-        label_span = ('<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-                      'Select file <span class="required-asterisk">*</span></span>')
+        title = html.escape(_rd_title(item))
+        label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{title}">'
+                      f'{title} <span class="required-asterisk">*</span></span>')
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
@@ -7402,6 +7418,14 @@ def _rd_inputs_html(state, app, picked):
             continue
         all_ok = False
         dom = f"rd-{iid}-source"
+        if iid != open_id:
+            href = _rd_url(state, picked, rd_pick=iid, rd_dir="")
+            out.append(f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}</label>
+    <div class="picker-list"><div class="dlc-added-list"><a href="{html.escape(href, quote=True)}" class="dlc-added-row dlc-add-row" title="Pick this file">+</a></div></div>
+  </div>""")
+            continue
         out.append(f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}
@@ -7544,6 +7568,7 @@ def render_rnd(params):
 .rd-hint { align-items: flex-start; background: #e8f1fd; border: 1px solid #b6d2f7; border-left: 4px solid #1e88e5;
   border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
+.rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .rd-hint-list li { margin: 0.1rem 0; }
 .rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
