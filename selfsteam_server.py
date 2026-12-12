@@ -7626,9 +7626,12 @@ def _rd_optional_html(state, app, picked, item):
     if path and os.path.exists(path):
         ok, message = recomps.check_input(app, item, path)
         remove = _rd_url(state, {k: v for k, v in picked.items() if k != iid}, rd_pick="", rd_dir="")
-        rows = (f'<div class="dlc-added-row"><span style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'
-                f'{html.escape(os.path.basename(path.rstrip("/")))}</span>'
-                f'<a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file">{_X_ICON_SVG}</a></div>')
+        # Picked: shown on its title row with a tick, like a required one.
+        name = html.escape(os.path.basename(path.rstrip("/")))
+        mark = "&#10003; " if ok else ""
+        picked_html = (f'<span class="selected-file-name" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{name}">{mark}{name}</span>'
+                       f'<a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file" style="margin-left:auto">{_X_ICON_SVG}</a>')
+        rows = picked_html
     is_open = state.get("rd_pick") == iid and not rows
     add = ""
     if not rows:  # one file per input: the "+" goes once it's filled
@@ -7640,10 +7643,11 @@ def _rd_optional_html(state, app, picked, item):
     return f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
-      <span style="flex:0 1 auto;min-width:0">{title} (optional)</span>
+      <span style="flex:0 0 auto;white-space:nowrap">{title} (optional)</span>
+      {rows}
       <span id="rd-{html.escape(iid, quote=True)}-progress" class="upload-status rd-upload-progress" style="display:none"></span>
     </label>
-    <div class="picker-list"><div class="dlc-added-list">{rows}{add}</div></div>
+    {f'<div class="picker-list"><div class="dlc-added-list">{add}</div></div>' if add else ""}
     {check}
     {_rd_browser(state, app, picked, item) if is_open else ""}
     {_rd_hint(app, item)}
@@ -8389,7 +8393,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                     _recomp_job_update(app_id, step="Unpacking game")
                     kept[item.get("id", "game")] = recomps.unpack_switch(app, item, kept, on_unpack)
             if (app.get("launcher") or {}).get("prepare"):
-                label = "Recompiling game, might take a few minutes"
+                label = "Recompiling, might take some time"
                 _recomp_job_update(app_id, step=label)
 
                 def on_line(line):
@@ -8401,7 +8405,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                         except ValueError:
                             pct = None
                         if pct is not None:
-                            _recomp_job_update(app_id, step=f"Recompiling game ({pct}%)")
+                            _recomp_job_update(app_id, step=f"Recompiling, might take some time ({pct}%)")
                             return
                     _recomp_job_update(app_id, line=line)
 

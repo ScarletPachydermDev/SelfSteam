@@ -1153,7 +1153,10 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
     if not step:
         return
     values = _values(app, dest, picked)
-    done = [_fill(d, values) for d in step.get("done") or []]
+    done = step.get("done") or []
+    if isinstance(done, str):  # one file, given on its own
+        done = [done]
+    done = [_fill(d, values) for d in done]
     if done and all(os.path.exists(p) for p in done):
         on_line("Already set up, skipping setup")
         _switch_fonts(app, dest, on_line)
