@@ -1419,6 +1419,29 @@ window.addEventListener("pageshow", function (event) {
   if (event.persisted) window.location.reload();
 });
 
+// While Create runs, everything but the back button is greyed out and
+// can't be used: a different pick or artwork mid-run raced what the
+// server was already doing with the old ones. Back stays usable and
+// cancels Create (selfsteamCancelCreate, set by whichever tab started it).
+function selfsteamLockPage(on) {
+  var columns = document.querySelector(".selfsteam-columns");
+  if (columns) {
+    columns.style.pointerEvents = on ? "none" : "";
+    columns.style.opacity = on ? "0.6" : "";
+  }
+  document.querySelectorAll(".selfsteam-header button:not(#selfsteam-dark-toggle), .selfsteam-header a:not(.back-btn)").forEach(function (el) {
+    el.style.pointerEvents = on ? "none" : "";
+    el.style.opacity = on ? "0.45" : "";
+  });
+}
+document.addEventListener("click", function (e) {
+  var back = e.target.closest && e.target.closest(".back-btn");
+  if (back && window.selfsteamCancelCreate) { window.selfsteamCancelCreate(); window.selfsteamCancelCreate = null; }
+}, true);
+window.addEventListener("pagehide", function () {
+  if (window.selfsteamCancelCreate) window.selfsteamCancelCreate();
+});
+
 function selfsteamShowCreating(form) {
   var button = document.getElementById("selfsteam-add-button");
   if (!button) return;
@@ -1486,11 +1509,18 @@ function selfsteamShowCreating(form) {
   // disabling each element -- #selfsteam-add-form-slot (this form's
   // own hidden fields) is a sibling of .selfsteam-columns, not inside
   // it, so the submission already in flight is unaffected either way.
-  var columns = document.querySelector(".selfsteam-columns");
-  if (columns) {
-    columns.style.pointerEvents = "none";
-    columns.style.opacity = "0.6";
+  selfsteamLockPage(true);
+  // Leaving the page cancels this Create: the server drops it before
+  // queueing the shortcut (see _add_cancelled).
+  var token = String(Date.now()) + Math.random().toString(36).slice(2);
+  var field = form.querySelector('input[name="create_token"]');
+  if (!field) {
+    field = document.createElement("input");
+    field.type = "hidden"; field.name = "create_token";
+    form.appendChild(field);
   }
+  field.value = token;
+  window.selfsteamCancelCreate = function () { navigator.sendBeacon("/add/cancel?token=" + token); };
 }
 
 // Fifth deliberate JS exception: every other RA-tab interaction that
@@ -7881,17 +7911,24 @@ function selfsteamRdCreate(button) {
     if (el.name) data.set(el.name, el.value);
   });
   button.disabled = true;
+  selfsteamLockPage(true);
   var busy = function (text) {
     button.textContent = text;
     button.insertAdjacentHTML("beforeend", '<span class="spinner"></span>');
   };
   busy("Starting");
   fetch("/recomps/add", {method: "POST", body: data}).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j.ok) { button.textContent = j.error || "Could not start"; button.disabled = false; return; }
+    if (!j.ok) { button.textContent = j.error || "Could not start"; button.disabled = false; selfsteamLockPage(false); return; }
+    window.selfsteamCancelCreate = function () {
+      navigator.sendBeacon("/recomps/cancel?id=" + encodeURIComponent(j.id));
+    };
     var poll = function () {
       fetch("/recomps/status?id=" + encodeURIComponent(j.id)).then(function (r) { return r.json(); }).then(function (s) {
-        if (s.error) { button.textContent = s.error; button.disabled = false; button.title = s.error; return; }
-        if (s.done) { location.href = "/"; return; }
+        if (s.error) {
+          window.selfsteamCancelCreate = null;
+          button.textContent = s.error; button.disabled = false; button.title = s.error; selfsteamLockPage(false); return;
+        }
+        if (s.done) { window.selfsteamCancelCreate = null; location.href = "/"; return; }
         busy(s.step || "Working");
         setTimeout(poll, 1000);
       }).catch(function () { setTimeout(poll, 2000); });
@@ -7983,6 +8020,32 @@ def render_rnd(params):
     return render(body, page_title="Add recomp/decomp", extra_head=extra_head)
 
 
+# Create on the other tabs runs in its request: leaving the page sends
+# /add/cancel with the Create's token, and the shortcut is then not
+# queued (the downloads it already made stay, for the next try).
+_add_thread = threading.local()
+_add_cancelled = set()
+_add_cancel_lock = threading.Lock()
+
+
+def _add_cancelled_now():
+    token = getattr(_add_thread, "token", "")
+    with _add_cancel_lock:
+        return bool(token) and token in _add_cancelled
+
+
+def _guard_queue(fn):
+    def wrapped(*args, **kwargs):
+        if _add_cancelled_now():
+            raise RuntimeError("Cancelled")
+        return fn(*args, **kwargs)
+    return wrapped
+
+
+pending_queue.add = _guard_queue(pending_queue.add)
+pending_queue.add_custom = _guard_queue(pending_queue.add_custom)
+
+
 # One setup job per recomp id: download, setup step, queue the shortcut.
 _recomp_jobs = {}
 _recomp_jobs_lock = threading.Lock()
@@ -7990,16 +8053,49 @@ _recomp_jobs_lock = threading.Lock()
 
 def _recomp_job(app_id):
     with _recomp_jobs_lock:
-        return dict(_recomp_jobs.get(app_id) or {})
+        job = dict(_recomp_jobs.get(app_id) or {})
+    job.pop("proc", None)
+    return job
+
+
+class _Cancelled(Exception):
+    pass
 
 
 def _recomp_job_update(app_id, **fields):
     with _recomp_jobs_lock:
         job = _recomp_jobs.setdefault(app_id, {"lines": []})
+        # Each step reports here, so a cancelled job stops at its next one.
+        if job.get("cancel") and job.get("running") and fields.get("running") is not False:
+            raise _Cancelled()
         line = fields.pop("line", None)
         if line is not None:
             job["lines"] = (job["lines"] + [line])[-30:]
         job.update(fields)
+
+
+def _recomp_job_proc(app_id, proc):
+    """The running setup program, ended at once if Cancel came first."""
+    with _recomp_jobs_lock:
+        job = _recomp_jobs.setdefault(app_id, {"lines": []})
+        job["proc"] = proc
+        cancelled = job.get("cancel")
+    if cancelled:
+        proc.terminate()
+        raise _Cancelled()
+
+
+def _cancel_recomp_job(app_id):
+    """Going back from the page while Create runs: the job stops at its
+    next step, and a running setup program is ended now."""
+    with _recomp_jobs_lock:
+        job = _recomp_jobs.get(app_id)
+        if not job or not job.get("running"):
+            return
+        job["cancel"] = True
+        proc = job.get("proc")
+    if proc and proc.poll() is None:
+        proc.terminate()
 
 
 def _rd_pending_dir(app_id):
@@ -8211,7 +8307,7 @@ def _start_recomp_job(app, picked, name, art_urls):
     with _recomp_jobs_lock:
         if (_recomp_jobs.get(app_id) or {}).get("running"):
             return
-        _recomp_jobs[app_id] = {"running": True, "done": False, "error": None, "step": "Starting", "lines": []}
+        _recomp_jobs[app_id] = {"running": True, "done": False, "error": None, "step": "Starting", "lines": [], "cancel": False}
 
     def run():
         try:
@@ -8258,7 +8354,9 @@ def _start_recomp_job(app, picked, name, art_urls):
                             return
                     _recomp_job_update(app_id, line=line)
 
-                recomps.prepare(app, dest, kept, on_line=on_line)
+                recomps.prepare(app, dest, kept, on_line=on_line,
+                                on_start=lambda p: _recomp_job_proc(app_id, p))
+                _recomp_job_update(app_id, step="Setup done")
                 # A setup step that keeps its own copy of the games (and a
                 # start that names no input) no longer needs what SelfSteam
                 # unpacked from archives or got as uploads: deleted, to
@@ -8292,10 +8390,16 @@ def _start_recomp_job(app, picked, name, art_urls):
             if extra_args:
                 launch_options = (launch_options + " " + " ".join(recomps._quote(a) for a in extra_args)).strip()
             asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
+            _recomp_job_update(app_id, step="Adding shortcut")  # last point a cancel stops it
             pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
             _recomp_job_update(app_id, running=False, done=True, step="Done")
+        except _Cancelled:
+            _recomp_job_update(app_id, running=False, done=True, error="Cancelled", proc=None)
         except Exception as e:  # noqa: BLE001 -- shown on the Create button
-            _recomp_job_update(app_id, running=False, done=True, error=str(e))
+            with _recomp_jobs_lock:
+                if (_recomp_jobs.get(app_id) or {}).get("cancel"):
+                    e = "Cancelled"
+            _recomp_job_update(app_id, running=False, done=True, error=str(e), proc=None)
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -9135,6 +9239,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json({"ok": True, "id": app["id"]})
             return
 
+        if parsed.path == "/recomps/cancel":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            query = urllib.parse.parse_qs(parsed.query)
+            _cancel_recomp_job((query.get("id") or params.get("id") or [""])[0])
+            self._send_json({"ok": True})
+            return
+
         if parsed.path == "/login":
             submitted = (params.get("code") or [""])[0]
             remember = bool(params.get("remember"))
@@ -9298,9 +9411,22 @@ class Handler(BaseHTTPRequestHandler):
             self._redirect("/key", set_cookie=expired[REMEMBER_COOKIE].OutputString())
             return
 
+        if parsed.path == "/add/cancel":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            query = urllib.parse.parse_qs(parsed.query)
+            token = (query.get("token") or params.get("token") or [""])[0]
+            if token:
+                with _add_cancel_lock:
+                    _add_cancelled.add(token)
+            self._send_json({"ok": True})
+            return
+
         if parsed.path != "/add":
             self._send_html(render("<p>Not found</p>"), status=404)
             return
+        _add_thread.token = (params.get("create_token") or [""])[0]
 
         # A new Create starts with no status of its own; anything still
         # there belongs to an earlier one that never cleared it.

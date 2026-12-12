@@ -1145,7 +1145,7 @@ def _args(raw_args, values):
     return out
 
 
-def prepare(app, dest, picked, on_line=lambda _l: None):
+def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None):
     """Run the recomp's own prepare step on the host, with no window,
     and wait for it. Its output lines go to on_line. Fails on a non-zero
     exit, or when a file listed under done is missing afterwards."""
@@ -1156,6 +1156,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     done = [_fill(d, values) for d in step.get("done") or []]
     if done and all(os.path.exists(p) for p in done):
         on_line("Already set up, skipping setup")
+        _switch_fonts(app, dest, on_line)
         return
     program = _program(app, dest, step["program"], values)
     windows = platform(app) == "windows"
@@ -1198,6 +1199,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, text=True, errors="replace", cwd=dest,
                             env={**os.environ, **env})
+    on_start(proc)  # so a cancel can stop it
     reported = None
     for line in proc.stdout:
         line = line.rstrip()
@@ -1214,6 +1216,34 @@ def prepare(app, dest, picked, on_line=lambda _l: None):
     missing = [p for p in done if not os.path.exists(p)]
     if missing:
         raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
+    _switch_fonts(app, dest, on_line)
+
+
+# The Switch's shared fonts, by slot: 0 standard, 1 Simplified Chinese,
+# 3 Traditional Chinese, 4 Korean. Switch recomps look for them on
+# Debian's font paths, which SteamOS doesn't have, and without them a
+# game can crash at start (Captain Toad does, in its font setup).
+_SWITCH_FONT_SLOTS = {0: ["noto/NotoSans-Regular.ttf", "truetype/dejavu/DejaVuSans.ttf", "TTF/DejaVuSans.ttf"],
+                      1: ["noto-cjk/NotoSansCJK-Regular.ttc"], 3: ["noto-cjk/NotoSansCJK-Regular.ttc"],
+                      4: ["noto-cjk/NotoSansCJK-Regular.ttc"]}
+
+
+def _switch_fonts(app, dest, on_line):
+    """Fill a Switch recomp's missing shared fonts with the host's."""
+    if app.get("origin") != "switch":
+        return
+    fonts = os.path.join(dest, "data", "fonts")
+    if not os.path.isdir(fonts):
+        return
+    roots = ["/run/host/fonts", "/run/host/usr/share/fonts", "/usr/share/fonts"]
+    for slot, names in _SWITCH_FONT_SLOTS.items():
+        target = os.path.join(fonts, f"shared_{slot}.ttf")
+        if os.path.exists(target):
+            continue
+        source = next((os.path.join(r, n) for r in roots for n in names if os.path.isfile(os.path.join(r, n))), None)
+        if source:
+            shutil.copyfile(source, target)
+            on_line(f"Font {slot}: {os.path.basename(source)}")
 
 
 def shortcut_parts(app, dest, picked, game=None):
