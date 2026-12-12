@@ -183,17 +183,103 @@ def platform(app):
     return None
 
 
-_INPUT_ROLES = ("game", "disc", "dlc", "update", "other")
+_INPUT_ROLES = ("game", "disc", "dlc", "update", "other", "key")
 
 
 def inputs(app):
     launcher = app.get("launcher") or {}
     if launcher.get("inputs"):
-        return launcher["inputs"]
+        return _switch_inputs(app, launcher["inputs"])
     game = launcher.get("game")
     if isinstance(game, dict):
-        return [_game_as_input(game)]
+        return _switch_inputs(app, [_game_as_input(game)])
     return []
+
+
+SWITCH_KEYS_ID = "selfsteam-keys"
+
+
+def _switch_inputs(app, items):
+    """A Switch recomp that asks for the game's files already unpacked
+    (a folder with exefs and romfs) is given the player's own NSP or XCI
+    instead, plus its update: SelfSteam unpacks them with the player's
+    prod.keys (switch_unpack). Every Switch recomp's keys input is shown,
+    filled in with the keys Ryubing or Eden already have."""
+    if app.get("origin") != "switch":
+        return items
+    out, unpacked = [], []
+    has_update = any(i.get("role") == "update" for i in items)
+    for item in items:
+        _exts, takes_file, takes_folder = input_kinds(item)
+        if takes_folder and not takes_file and item.get("role", "game") == "game":
+            label = item.get("label") or ""
+            version = re.search(r"\bv?(\d+\.\d+\.\d+)\b", label)
+            new = {k: v for k, v in item.items() if k not in ("formats", "check", "contains", "label", "help")}
+            new.update({"label": "Base game (.nsp or .xci)", "switch_unpack": True,
+                        "formats": [{"type": "file", "extensions": ["nsp", "xci"]}],
+                        "needs": f"{app.get('game') or 'The game'} base game"})
+            out.append(new)
+            unpacked.append(item.get("id", "game"))
+            if not has_update:
+                # Required when the recomp names a version past 1.0.0.
+                out.append({"id": f"{item.get('id', 'game')}-update", "role": "update",
+                            "optional": not (version and version.group(1) != "1.0.0"),
+                            "label": "Update (.nsp)", "switch_update_for": item.get("id", "game"),
+                            "formats": [{"type": "file", "extensions": ["nsp"]}],
+                            "needs": f"Update {version.group(1)}" if version else "Its latest update"})
+            continue
+        if item.get("role") == "key":
+            item = {**item, "switch_keys": "title" if "title" in (item.get("label") or "").lower() + item.get("id", "") else "prod"}
+        out.append(item)
+    if unpacked and not any(i.get("switch_keys") == "prod" for i in out):
+        out.append({"id": SWITCH_KEYS_ID, "role": "key", "label": "prod.keys", "switch_keys": "prod",
+                    "formats": [{"type": "file", "extensions": ["keys"]}]})
+    return out
+
+
+def installed_switch_keys(kind="prod"):
+    """The prod.keys (or title.keys beside it) Ryubing or Eden already
+    use, and the emulator's name; (None, None) if none are installed."""
+    import standalone_emulators
+    path = standalone_emulators.switch_prod_keys_path()
+    if not path:
+        return None, None
+    if kind == "title":
+        path = os.path.join(os.path.dirname(path), "title.keys")
+        if not os.path.isfile(path):
+            return None, None
+    low = path.lower()
+    owner = "Ryubing" if "ryujinx" in low or "ryubing" in low else "Eden" if "eden" in low else "an emulator"
+    return path, owner
+
+
+def unpack_switch(app, item, picked, on_progress=lambda _d, _t: None):
+    """The folder a Switch recomp gets for its base game input: the
+    picked NSP or XCI, with its update, unpacked once beside the
+    install."""
+    import switch_unpack
+    iid = item.get("id", "game")
+    update = next((picked.get(i.get("id")) for i in inputs(app)
+                   if i.get("switch_update_for") == iid or (i.get("role") == "update" and not i.get("switch_update_for"))), None)
+    keys = next((picked.get(i.get("id")) for i in inputs(app) if i.get("switch_keys") == "prod"), None)
+    keys = keys or installed_switch_keys()[0]
+    if not keys:
+        raise RuntimeError("Needs prod.keys to unpack the game")
+    dest = os.path.join(unpacked_dir(app), iid)
+    marker = os.path.join(dest, ".selfsteam-unpacked")
+    source = json.dumps([picked.get(iid), update])
+    if os.path.isfile(marker) and open(marker).read() == source:
+        return dest
+    shutil.rmtree(dest, ignore_errors=True)
+    os.makedirs(dest)
+    try:
+        switch_unpack.unpack(picked[iid], update, keys, dest, on_progress)
+    except switch_unpack.UnpackError as e:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise RuntimeError(str(e)) from None
+    with open(marker, "w") as f:
+        f.write(source)
+    return dest
 
 
 def _game_as_input(game):
@@ -634,6 +720,22 @@ def check_input(app, item, path):
     header's game code is checked against the recomp's ids. Other checks
     are not known to SelfSteam yet, so such a copy passes with a note."""
     exts, takes_file, takes_folder = input_kinds(item)
+    if item.get("switch_keys"):
+        if os.path.isdir(path):
+            return False, "Expects the keys file, not a folder"
+        with open(path, errors="replace") as f:
+            text = f.read(1 << 20)
+        if item["switch_keys"] == "prod" and "header_key" not in text:
+            return False, "Not a prod.keys file"
+        return True, ""
+    if item.get("switch_unpack") or item.get("switch_update_for"):
+        if archives.is_archive(path):
+            return True, "Archive: unpacked and checked when you click Create"
+        with open(path, "rb") as f:
+            head = f.read(0x104)
+        if head[:4] != b"PFS0" and head[0x100:0x104] != b"HEAD":
+            return False, "Not a Switch game file (.nsp or .xci)"
+        return True, ""
     if os.path.isdir(path):
         if not takes_folder:
             return False, "Expects a file, not a folder"

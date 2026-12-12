@@ -7228,8 +7228,15 @@ def _rd_picked(app, params):
     picked = {}
     for item in recomps.shown_inputs(app):
         value = (params.get(f"inp_{item.get('id', 'game')}") or [""])[0]
+        if value == "-":
+            continue  # keys taken off: the picker shows, not the installed ones
         if value:
             picked[item.get("id", "game")] = value
+        elif item.get("switch_keys"):
+            # The keys Ryubing or Eden already use, until another is picked.
+            installed = recomps.installed_switch_keys(item["switch_keys"])[0]
+            if installed:
+                picked[item.get("id", "game")] = installed
     return picked
 
 
@@ -7354,6 +7361,8 @@ def _rd_game_html(state, games, reports):
 
 
 def _rd_expected_text(app, item):
+    if item.get("needs"):
+        return item["needs"]
     expected = recomps.expected_copy(app, item)
     if expected:
         return " or ".join(expected)
@@ -7419,7 +7428,10 @@ def _rd_list_rows(state, picked, item, folder):
 def _rd_browser(state, app, picked, item):
     """The Upload / this-device picker body, the same as every tab's."""
     iid = item.get("id", "game")
-    folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for p in picked.values() if p), "") or _HOME_DIR
+    # Opens where the last game file was picked (not the keys' folder).
+    keys = {i.get("id") for i in recomps.inputs(app) if i.get("switch_keys")}
+    folder = state.get("rd_dir") or next((os.path.dirname(p.rstrip("/")) for k, p in picked.items()
+                                          if p and p != "-" and k not in keys), "") or _HOME_DIR
     if not os.path.isdir(folder):
         folder = _HOME_DIR
     dom = f"rd-{iid}-source"
@@ -7553,12 +7565,19 @@ def _rd_inputs_html(state, app, picked):
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
-            remove = _rd_url(state, {k: v for k, v in picked.items() if k != iid}, rd_pick="", rd_dir="")
+            rest = {k: v for k, v in picked.items() if k != iid}
+            if item.get("switch_keys"):
+                rest[iid] = "-"
+            remove = _rd_url(state, rest, rd_pick="", rd_dir="")
+            shown = os.path.basename(path.rstrip("/"))
+            installed, owner = recomps.installed_switch_keys(item["switch_keys"]) if item.get("switch_keys") else (None, None)
+            if installed and path == installed:
+                shown += f" (from {owner})"
             out.append(f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
       {label_span}
-      <span class="selected-file-name">&#10003; {html.escape(os.path.basename(path.rstrip("/")))}</span>
+      <span class="selected-file-name" title="{html.escape(path, quote=True)}">&#10003; {html.escape(shown)}</span>
       <a href="{html.escape(remove, quote=True)}" class="remove-file-btn" title="Remove file">{_X_ICON_SVG}</a>
     </label>
     {_rd_check_line(ok, message)}
@@ -8058,6 +8077,14 @@ def _start_recomp_job(app, picked, name, art_urls):
                 if not ok:
                     raise RuntimeError(f"{item.get('label') or iid}: {message}")
                 kept[iid] = recomps.keep_input(app, item, path, on_progress)
+            # A Switch game picked as NSP/XCI: unpacked with its update
+            # into the folder the recomp asks for.
+            for item in items.values():
+                if item.get("switch_unpack") and kept.get(item.get("id", "game")):
+                    def on_unpack(done, total):
+                        _recomp_job_update(app_id, step=f"Unpacking game ({done * 100 // max(total, 1)}%)")
+                    _recomp_job_update(app_id, step="Unpacking game")
+                    kept[item.get("id", "game")] = recomps.unpack_switch(app, item, kept, on_unpack)
             if (app.get("launcher") or {}).get("prepare"):
                 label = "Recompiling game, might take a few minutes"
                 _recomp_job_update(app_id, step=label)
