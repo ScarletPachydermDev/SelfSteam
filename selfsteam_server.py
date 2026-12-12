@@ -7901,7 +7901,7 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
     for gi, (group, items) in enumerate(groups.items()):
         main = "".join(row(s) for s in items if not s["advanced"])
         adv = "".join(row(s) for s in items if s["advanced"])
-        if adv:
+        if adv and main:  # a group of only advanced ones is its own fold already
             adv = f'<details class="rd-set-adv"><summary>Advanced</summary>{adv}</details>'
         is_open = " open" if open_all else ""
         blocks.append(f'<details class="rd-set-group" data-group="{html.escape(group, quote=True)}"{is_open}>'
