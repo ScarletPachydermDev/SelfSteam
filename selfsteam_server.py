@@ -8141,6 +8141,23 @@ def _rd_settings_target(app, state):
     return _rd_pending_dir(app["id"]), {"rd_set_id": app["id"]}
 
 
+# A recomp's own "restart to apply" sentences, said one clear way.
+_RD_RESTART_SENTENCES = re.compile(
+    r"(?:Restart to apply|Applies after restarting(?: the game)?|Takes effect after restarting the game|"
+    r"Applies after a restart|Restart required|Applies on restart|Restart the game to apply|"
+    r"Restart the game after changing this setting)\.?", re.I)
+# Sentences that ask for a restart of the game or Steam: shown in bold.
+_RD_RESTART_BOLD = re.compile(
+    r"[^.;()]*(?:next time the game starts|restart(?:ing|s)? (?:the game|steam)|after (?:a )?restart\b|"
+    r"requires restarting)[^.;()]*[.]?", re.I)
+
+
+def _rd_help_html(text):
+    text = _RD_RESTART_SENTENCES.sub("Applies next time the game starts.", text)
+    escaped = html.escape(text)
+    return _RD_RESTART_BOLD.sub(lambda m: f"<b>{m.group(0)}</b>" if m.group(0).strip() else m.group(0), escaped)
+
+
 def _rd_settings_html(app, dest, ctx, open_all=False):
     """The recomp's own settings, grouped as its developer lists them:
     a dropdown per choice and a slider per range, each saved as soon as
@@ -8170,7 +8187,7 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
             opts = "".join(f'<option value="{i}"{" selected" if i == chosen[s["id"]] else ""}>{html.escape(c["label"])}</option>'
                            for i, c in enumerate(s["choices"]))
             control = f'<select class="rd-set-select" data-setting="{sid}" onchange="selfsteamRdSetting(this)">{opts}</select>'
-        help_html = f'<div class="rd-set-help">{html.escape(s["help"])}</div>' if s["help"] else ""
+        help_html = f'<div class="rd-set-help">{_rd_help_html(s["help"])}</div>' if s["help"] else ""
         return f'<div class="rd-set-row"><label class="rd-set-label">{html.escape(s["label"])}</label>{control}{help_html}</div>'
 
     blocks = []
@@ -8205,6 +8222,12 @@ _RD_SETTINGS_CSS = """<style>
 .rd-set-slider input { flex:1; }
 .rd-set-slider span { min-width:2.5rem; text-align:right; font-variant-numeric:tabular-nums; }
 .rd-set-help { font-size:0.8rem; color:var(--text-dim); }
+.rd-set-help b, .rd-set-note b { color:var(--text, inherit); font-weight:700; }
+.rd-toast { position:fixed; left:50%; bottom:2rem; transform:translate(-50%, 1rem); z-index:1000;
+  display:flex; align-items:center; gap:0.5rem; padding:0.7rem 1.2rem; border-radius:999px;
+  background:#22c55e; color:#fff; font-weight:700; box-shadow:0 6px 20px rgba(0,0,0,0.25);
+  opacity:0; transition:opacity 0.2s, transform 0.2s; pointer-events:none; }
+.rd-toast.show { opacity:1; transform:translate(-50%, 0); }
 .rd-set-note { font-size:0.85rem; color:var(--text-dim); }
 .rd-set-defaults { width:auto; align-self:flex-end; padding:0.45rem 1rem; }
 .rd-tabs { display:flex; gap:0.2rem; border-bottom:2px solid var(--border, #ddd); }
@@ -8214,6 +8237,18 @@ _RD_SETTINGS_CSS = """<style>
 .rd-tab.active { color:var(--text, inherit); border-bottom-color:#1e88e5; }
 </style>
 <script>
+function selfsteamRdToast(text) {
+  var t = document.getElementById("rd-toast");
+  if (!t) {
+    t = document.createElement("div");
+    t.id = "rd-toast"; t.className = "rd-toast"; t.setAttribute("role", "status");
+    document.body.appendChild(t);
+  }
+  t.innerHTML = "&#10003; " + text;
+  t.classList.add("show");
+  clearTimeout(t._hide);
+  t._hide = setTimeout(function () { t.classList.remove("show"); }, 2200);
+}
 function selfsteamRdSetting(el, defaults) {
   var box = document.getElementById("rd-settings");
   var data = new URLSearchParams();
@@ -8230,6 +8265,7 @@ function selfsteamRdSetting(el, defaults) {
     var fresh = tmp.firstElementChild;
     if (!fresh) return;
     box.replaceWith(fresh);
+    if (!fresh.querySelector(".recomp-msg.bad")) selfsteamRdToast(defaults ? "Defaults applied" : "Setting applied");
     fresh.querySelectorAll("details").forEach(function (d) {
       var g = d.dataset.group || (d.closest(".rd-set-group") ? d.closest(".rd-set-group").dataset.group : "");
       if (open.indexOf((d.dataset.group || "") + "|" + d.className) >= 0 && d.classList.contains("rd-set-group")) d.open = true;
@@ -8295,7 +8331,7 @@ def _handle_rd_setting(params):
                 options = f"{options} {new}"
             options = re.sub(r"\s+", " ", options).strip()
             pending_queue.set_launch_options(int(appid), name, options)
-            note = '<p class="rd-set-note">Applies after Save changes and restart Steam.</p>'
+            note = '<p class="rd-set-note"><b>Applies after Save changes and restart Steam.</b></p>'
     except Exception as e:  # noqa: BLE001 -- shown in the section
         note = f'<p class="recomp-msg bad">{html.escape(str(e))}</p>'
     fresh = _rd_settings_html(app, dest, ctx, open_all=True)
