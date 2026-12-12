@@ -1557,6 +1557,7 @@ function selfsteamApplySwap(htmlText, url, swapIds, onDone) {
     // to follow.
     onDone();
   }
+  if (window.selfsteamAfterSwap) window.selfsteamAfterSwap();
   selfsteamSizeArtworkCells();
 }
 
@@ -7179,7 +7180,7 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_console", "rd_game", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
+_RD_KEYS = ["rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
             "rd_tab", "rd_edit_appid", "rd_edit_name"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
@@ -7441,7 +7442,7 @@ def _rd_browser(state, app, picked, item):
     upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
     upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
-                    f'onchange="selfsteamShowUploading(\'{dom}\'); selfsteamUploadFetch(this, SELFSTEAM_PAGE_SWAP_IDS)"></form>') if takes_file else \
+                    f'onchange="selfsteamRdUpload(this, \'{iid}\')"></form>') if takes_file else \
                    (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file" multiple onchange="selfsteamShowUploading(\'{dom}\'); selfsteamRdUploadMany(this)"></form>'
                     '<div style="font-size:0.85rem;color:var(--text-dim);margin-top:0.4rem">Pick every file it needs at once: they go into one folder.</div>')
@@ -7531,7 +7532,7 @@ def _rd_optional_html(state, app, picked, item):
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">
       <span style="flex:0 1 auto;min-width:0">{title} (optional)</span>
-      <span id="{dom}-upload-status" class="upload-status" style="display:none">Uploading<span class="spinner"></span></span>
+      <span id="rd-{html.escape(iid, quote=True)}-progress" class="upload-status rd-upload-progress" style="display:none"></span>
     </label>
     <div class="picker-list"><div class="dlc-added-list">{rows}{add}</div></div>
     {check}
@@ -7551,7 +7552,9 @@ def _rd_inputs_html(state, app, picked):
     pending = [i.get("id", "game") for i in required
                if not (picked.get(i.get("id", "game")) and os.path.exists(picked[i.get("id", "game")]))]
     # One picker open at a time: the one asked for, else the first still missing.
-    open_id = state.get("rd_pick") if state.get("rd_pick") in pending else (pending[0] if pending else "")
+    held = set((state.get("rd_hold") or "").split(","))  # uploading: no picker for them
+    waiting = [i for i in pending if i not in held]
+    open_id = state.get("rd_pick") if state.get("rd_pick") in pending else (waiting[0] if waiting else "")
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
         if item.get("optional"):
@@ -7563,7 +7566,8 @@ def _rd_inputs_html(state, app, picked):
         title = html.escape(_rd_title(item))
         star = ' <span class="required-asterisk">*</span>'
         label_span = (f'<span style="flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{title}">'
-                      f'{title}{star}</span>')
+                      f'{title}{star}</span>'
+                      f'<span id="rd-{html.escape(iid, quote=True)}-progress" class="upload-status rd-upload-progress" style="display:none"></span>')
         if path and os.path.exists(path):
             ok, message = recomps.check_input(app, item, path)
             all_ok = all_ok and ok
@@ -7696,6 +7700,63 @@ _RD_ART_FIELDS = {"grid_vertical": "cover", "grid_horizontal": "grid", "hero": "
 _RD_JS = """<script>
 // A folder input from uploads: each file sent on its own into the same
 // folder, then the page follows the last answer.
+// Uploads run in the background: the page can be used meanwhile (pick
+// an update while the base game uploads). Each file lands in its slot
+// when done, merged into whatever the page shows by then.
+window.selfsteamRdUploads = window.selfsteamRdUploads || {};
+function selfsteamRdShowUploads() {
+  document.querySelectorAll(".rd-upload-progress").forEach(function (el) { el.style.display = "none"; });
+  Object.keys(window.selfsteamRdUploads).forEach(function (slot) {
+    var u = window.selfsteamRdUploads[slot];
+    var el = document.getElementById("rd-" + slot + "-progress");
+    if (!el) return;
+    el.style.display = "inline-flex";
+    el.innerHTML = u.error ? u.error : "Uploading " + u.pct + "%%<span class=\"spinner\"></span>";
+    el.classList.toggle("upload-error", !!u.error);
+  });
+}
+window.selfsteamAfterSwap = selfsteamRdShowUploads;
+window.addEventListener("beforeunload", function (e) {
+  if (Object.keys(window.selfsteamRdUploads).some(function (k) { return !window.selfsteamRdUploads[k].error; })) e.preventDefault();
+});
+// rd_hold: slots uploading, so the page doesn't open their pickers.
+function selfsteamRdHold(q, slot, on) {
+  var held = (q.get("rd_hold") || "").split(",").filter(function (s) { return s && s !== slot; });
+  if (on) held.push(slot);
+  if (held.length) q.set("rd_hold", held.join(",")); else q.delete("rd_hold");
+}
+function selfsteamRdUpload(input, slot) {
+  var file = input.files[0];
+  if (!file) return;
+  var action = input.form.action + "&many=1";
+  var u = window.selfsteamRdUploads[slot] = {pct: 0};
+  var data = new FormData();
+  data.append("file", file);
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", action);
+  xhr.upload.onprogress = function (e) {
+    if (e.lengthComputable) { u.pct = Math.floor(e.loaded * 100 / e.total); selfsteamRdShowUploads(); }
+  };
+  xhr.onload = function () {
+    var j = null;
+    try { j = JSON.parse(xhr.responseText); } catch (err) {}
+    if (xhr.status !== 200 || !j || !j.path) { u.error = "Upload failed, try again"; selfsteamRdShowUploads(); return; }
+    delete window.selfsteamRdUploads[slot];
+    // Into the page as it is now, not as it was when the upload began.
+    var q = new URLSearchParams(location.search);
+    q.set("inp_" + slot, j.path);
+    selfsteamRdHold(q, slot, false);
+    if (q.get("rd_pick") === slot) { q.delete("rd_pick"); q.delete("rd_dir"); }
+    selfsteamTabFetch(location.pathname + "?" + q.toString(), SELFSTEAM_PAGE_SWAP_IDS);
+  };
+  xhr.onerror = function () { u.error = "Upload failed, try again"; selfsteamRdShowUploads(); };
+  xhr.send(data);
+  // Its picker closes; the row shows the progress.
+  var q = new URLSearchParams(location.search);
+  if (q.get("rd_pick") === slot) { q.delete("rd_pick"); q.delete("rd_dir"); }
+  selfsteamRdHold(q, slot, true);
+  selfsteamTabFetch(location.pathname + "?" + q.toString(), SELFSTEAM_PAGE_SWAP_IDS);
+}
 function selfsteamRdUploadMany(input) {
   var form = input.form, files = Array.prototype.slice.call(input.files), last = null;
   var next = function () {
@@ -9923,7 +9984,7 @@ class Handler(BaseHTTPRequestHandler):
         picked = {**_rd_picked(app, params), slot: dest_dir if into_folder else dest_path}
         url = _rd_url(state, picked, rd_pick="", rd_dir="", rd_source="upload")
         if params.get("many"):
-            self._send_json({"url": url})  # several files: the page moves on after the last
+            self._send_json({"url": url, "slot": slot, "path": dest_dir if into_folder else dest_path})
             return
         self._redirect(url)
 
