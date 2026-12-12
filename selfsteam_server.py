@@ -7463,6 +7463,8 @@ def _rd_title(item, fallback="Select file"):
     """The recomp's own short name for an input ("Your Angry Birds
     Trilogy disc image"), or a plain fallback when its label is a long
     sentence."""
+    if item.get("title"):
+        return item["title"]
     label = re.sub(r"^your\s+", "", (item.get("label") or "").strip().rstrip("."), flags=re.I)
     label = label[:1].upper() + label[1:]
     if len(label) > 60:
@@ -7570,9 +7572,6 @@ def _rd_inputs_html(state, app, picked):
                 rest[iid] = "-"
             remove = _rd_url(state, rest, rd_pick="", rd_dir="")
             shown = os.path.basename(path.rstrip("/"))
-            installed, owner = recomps.installed_switch_keys(item["switch_keys"]) if item.get("switch_keys") else (None, None)
-            if installed and path == installed:
-                shown += f" (from {owner})"
             out.append(f"""
   <div class="field-group">
     <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">

@@ -229,10 +229,11 @@ def _switch_inputs(app, items):
                             "needs": f"Update {version.group(1)}" if version else "Its latest update"})
             continue
         if item.get("role") == "key":
-            item = {**item, "switch_keys": "title" if "title" in (item.get("label") or "").lower() + item.get("id", "") else "prod"}
+            kind = "title" if "title" in (item.get("label") or "").lower() + item.get("id", "") else "prod"
+            item = {**item, "switch_keys": kind, "title": "Select title keys" if kind == "title" else "Select keys"}
         out.append(item)
     if unpacked and not any(i.get("switch_keys") == "prod" for i in out):
-        out.append({"id": SWITCH_KEYS_ID, "role": "key", "label": "prod.keys", "switch_keys": "prod",
+        out.append({"id": SWITCH_KEYS_ID, "role": "key", "label": "prod.keys", "switch_keys": "prod", "title": "Select keys",
                     "formats": [{"type": "file", "extensions": ["keys"]}]})
     return out
 
@@ -265,7 +266,8 @@ def unpack_switch(app, item, picked, on_progress=lambda _d, _t: None):
     keys = keys or installed_switch_keys()[0]
     if not keys:
         raise RuntimeError("Needs prod.keys to unpack the game")
-    dest = os.path.join(unpacked_dir(app), iid)
+    # Not unpacked_dir/<iid>: a picked archive is unpacked there.
+    dest = os.path.join(unpacked_dir(app), f"switch-{iid}")
     marker = os.path.join(dest, ".selfsteam-unpacked")
     source = json.dumps([picked.get(iid), update])
     if os.path.isfile(marker) and open(marker).read() == source:
@@ -399,7 +401,8 @@ def ready_games(app, picked):
 def shown_inputs(app):
     """The inputs the page asks for, required ones first."""
     items = [i for i in inputs(app) if not i.get("shared") and i.get("role", "game") in _INPUT_ROLES]
-    return sorted(items, key=lambda i: bool(i.get("optional")))
+    # Keys first, as in the Emulators tab; then required, then optional.
+    return sorted(items, key=lambda i: (not i.get("switch_keys"), bool(i.get("optional"))))
 
 
 def input_kinds(item):
