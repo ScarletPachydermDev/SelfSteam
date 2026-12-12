@@ -7598,6 +7598,12 @@ def _rd_inputs_html(state, app, picked):
         if iid not in per_game:  # in a collection, each game needs only its own
             all_ok = False
         dom = f"rd-{iid}-source"
+        if iid in held:  # uploading: its row shows the progress only
+            out.append(f"""
+  <div class="field-group">
+    <label class="field-label" style="display:flex;align-items:center;gap:0.4rem;min-width:0">{label_span}</label>
+  </div>""")
+            continue
         if iid != open_id:
             href = _rd_url(state, picked, rd_pick=iid, rd_dir="")
             out.append(f"""
@@ -7720,11 +7726,25 @@ function selfsteamRdShowUploads() {
     var el = document.getElementById("rd-" + slot + "-progress");
     if (!el) return;
     el.style.display = "inline-flex";
-    el.innerHTML = u.error ? u.error : "Uploading " + u.pct + "%%<span class=\"spinner\"></span>";
+    el.innerHTML = u.error ? u.error : "Uploading " + u.pct + "%%" + '<span class="spinner"></span>';
     el.classList.toggle("upload-error", !!u.error);
   });
 }
-window.selfsteamAfterSwap = selfsteamRdShowUploads;
+// Finished uploads, kept until the page shows them: a page change that
+// was already on its way when one finished would otherwise drop it.
+window.selfsteamRdLanded = window.selfsteamRdLanded || {};
+function selfsteamRdLand() {
+  var q = new URLSearchParams(location.search), missing = false;
+  Object.keys(window.selfsteamRdLanded).forEach(function (slot) {
+    if (q.get("inp_" + slot) === window.selfsteamRdLanded[slot]) { delete window.selfsteamRdLanded[slot]; return; }
+    q.set("inp_" + slot, window.selfsteamRdLanded[slot]);
+    selfsteamRdHold(q, slot, false);
+    if (q.get("rd_pick") === slot) { q.delete("rd_pick"); q.delete("rd_dir"); }
+    missing = true;
+  });
+  if (missing) selfsteamTabFetch(location.pathname + "?" + q.toString(), SELFSTEAM_PAGE_SWAP_IDS);
+}
+window.selfsteamAfterSwap = function () { selfsteamRdShowUploads(); selfsteamRdLand(); };
 window.addEventListener("beforeunload", function (e) {
   if (Object.keys(window.selfsteamRdUploads).some(function (k) { return !window.selfsteamRdUploads[k].error; })) e.preventDefault();
 });
@@ -7752,11 +7772,8 @@ function selfsteamRdUpload(input, slot) {
     if (xhr.status !== 200 || !j || !j.path) { u.error = "Upload failed, try again"; selfsteamRdShowUploads(); return; }
     delete window.selfsteamRdUploads[slot];
     // Into the page as it is now, not as it was when the upload began.
-    var q = new URLSearchParams(location.search);
-    q.set("inp_" + slot, j.path);
-    selfsteamRdHold(q, slot, false);
-    if (q.get("rd_pick") === slot) { q.delete("rd_pick"); q.delete("rd_dir"); }
-    selfsteamTabFetch(location.pathname + "?" + q.toString(), SELFSTEAM_PAGE_SWAP_IDS);
+    window.selfsteamRdLanded[slot] = j.path;
+    selfsteamRdLand();
   };
   xhr.onerror = function () { u.error = "Upload failed, try again"; selfsteamRdShowUploads(); };
   xhr.send(data);
