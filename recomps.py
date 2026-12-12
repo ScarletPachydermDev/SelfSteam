@@ -225,11 +225,11 @@ def _pc_disc_inputs(app, items):
             iid = item.get("id", "game")
             out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(app["id"]) or [],
                        "help": ((item.get("help") or "") + " Or pick its disc (.iso or .bin/.cue): SelfSteam copies "
-                                "the game's files off it.").strip()}
+                                "game's files off it.").strip()}
             out.append({"id": f"{iid}-disc2", "role": "disc", "optional": True, "disc_for": iid,
                         "label": "Disc 2 (.iso or .bin/.cue)", "title": "Disc 2",
                         "formats": [{"type": "file", "extensions": ["iso", "bin", "cue", "img"]}],
-                        "needs": "The game's second disc, if it came on more than one"})
+                        "needs": "Game's second disc, if it came on more than one"})
     return out
 
 
@@ -243,13 +243,13 @@ def disc_check(item, paths):
             return False, f"{os.path.basename(p)}: {e}"
     want = item.get("needs_files") or []
     if not want:
-        return True, "Disc: its files are copied out when you click Create"
+        return True, "Disc: files copied out on Create"
     have = [w for w in want if w.lower() in names]
     if not have:
-        return False, "This disc doesn't have the game's files (a repack or another game?): try another copy"
+        return False, "Disc doesn't have game's files (repack or another game?): try another copy"
     if len(have) < len(want):
-        return False, "Has only part of the game's files: add its other disc too"
-    return True, "Disc: has the game's files, copied out when you click Create"
+        return False, "Has only part of game's files: add its other disc too"
+    return True, "Disc: has game's files, copied out on Create"
 
 
 def unpack_discs(app, item, picked, on_progress=lambda _d, _t: None):
@@ -286,7 +286,7 @@ def run_folder_check(app, dest, check, folder):
     except (OSError, subprocess.TimeoutExpired):
         return None
     errors = [ln.strip()[len("error:"):].strip() for ln in out.splitlines() if ln.strip().lower().startswith("error:")]
-    return f"The game files aren't usable: {'; '.join(errors)}" if errors else None
+    return f"Game files aren't usable: {'; '.join(errors)}" if errors else None
 
 
 def _game_root(dest, item):

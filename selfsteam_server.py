@@ -8402,8 +8402,8 @@ def _start_recomp_job(app, picked, name, art_urls):
                 iid = item.get("id", "game")
                 if item.get("disc_images") and kept.get(iid) and os.path.isfile(kept[iid]):
                     def on_copy(done, total):
-                        _recomp_job_update(app_id, step=f"Copying files off the discs ({done * 100 // max(total, 1)}%)")
-                    _recomp_job_update(app_id, step="Copying files off the discs")
+                        _recomp_job_update(app_id, step=f"Copying files off discs ({done * 100 // max(total, 1)}%)")
+                    _recomp_job_update(app_id, step="Copying files off discs")
                     kept[iid] = recomps.unpack_discs(app, item, kept, on_copy)
                     for k in [k for k in kept if k.startswith(f"{iid}-disc")]:
                         del kept[k]
