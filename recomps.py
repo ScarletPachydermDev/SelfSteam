@@ -223,14 +223,19 @@ def _pc_disc_inputs(app, items):
         _exts, takes_file, takes_folder = input_kinds(item)
         if takes_folder and not takes_file and item.get("role", "game") == "game":
             iid = item.get("id", "game")
-            out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(app["id"]) or [],
-                       "help": ((item.get("help") or "") + " Or pick its disc (.iso or .bin/.cue): SelfSteam copies "
-                                "game's files off it.").strip()}
-            out.append({"id": f"{iid}-disc2", "role": "disc", "optional": True, "disc_for": iid,
+            out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(app["id"]) or []}
+            out.append({"id": f"{iid}-disc2", "role": "disc", "optional": True, "disc_for": iid, "by_selfsteam": True,
                         "label": "Disc 2 (.iso or .bin/.cue)", "title": "Disc 2",
                         "formats": [{"type": "file", "extensions": ["iso", "bin", "cue", "img"]}],
                         "needs": "Game's second disc, if it came on more than one"})
     return out
+
+
+def is_checked(app, item):
+    """Whether SelfSteam can tell a picked copy is right before Create."""
+    return bool(item.get("needs_files") or item.get("contains") or (item.get("check") or {}) or item.get("sha256")
+                or item.get("dumps") or item.get("switch_unpack") or item.get("switch_update_for")
+                or item.get("switch_keys") or item.get("disc_for") or app.get("origin") == "n64")
 
 
 def disc_check(item, paths):
@@ -322,7 +327,7 @@ def _switch_inputs(app, items):
             label = item.get("label") or ""
             version = re.search(r"\bv?(\d+\.\d+\.\d+)\b", label)
             new = {k: v for k, v in item.items() if k not in ("formats", "check", "contains", "label", "help")}
-            new.update({"label": "Base game (.nsp or .xci)", "switch_unpack": True,
+            new.update({"label": "Base game (.nsp or .xci)", "switch_unpack": True, "by_selfsteam": True,
                         "formats": [{"type": "file", "extensions": ["nsp", "xci"]}],
                         "needs": f"{app.get('game') or 'The game'} base game"})
             out.append(new)
@@ -331,7 +336,7 @@ def _switch_inputs(app, items):
                 # Required when the recomp names a version past 1.0.0.
                 out.append({"id": f"{item.get('id', 'game')}-update", "role": "update",
                             "optional": not (version and version.group(1) != "1.0.0"),
-                            "label": "Update (.nsp)", "switch_update_for": item.get("id", "game"),
+                            "label": "Update (.nsp)", "switch_update_for": item.get("id", "game"), "by_selfsteam": True,
                             "formats": [{"type": "file", "extensions": ["nsp"]}],
                             "needs": f"Update {version.group(1)}" if version else "Its latest update"})
             continue
@@ -340,7 +345,7 @@ def _switch_inputs(app, items):
             item = {**item, "switch_keys": kind, "title": "Select title keys" if kind == "title" else "Select keys"}
         out.append(item)
     if unpacked and not any(i.get("switch_keys") == "prod" for i in out):
-        out.append({"id": SWITCH_KEYS_ID, "role": "key", "label": "prod.keys", "switch_keys": "prod", "title": "Select keys",
+        out.append({"id": SWITCH_KEYS_ID, "role": "key", "label": "prod.keys", "switch_keys": "prod", "title": "Select keys", "by_selfsteam": True,
                     "formats": [{"type": "file", "extensions": ["keys"]}]})
     return out
 
@@ -834,6 +839,17 @@ def check_input(app, item, path, picked=None):
         iid = item.get("id", "game")
         others = [v for k, v in sorted((picked or {}).items()) if k.startswith(f"{iid}-disc") and os.path.isfile(v)]
         return disc_check(item, [path] + others)
+    if item.get("disc_images") and os.path.isfile(path) and archives.is_archive(path):
+        try:
+            names = [n.replace("\\", "/").lower() for n in archives._members(path)]
+        except Exception:  # noqa: BLE001 -- checked again when unpacked
+            names = []
+        if any(disc_images.is_disc_image(n) for n in names):
+            return True, "Archive with a disc: checked on Create"
+        want = [w.lower() for w in item.get("needs_files") or []]
+        if want and names and not any(n.endswith(w) for w in want for n in names):
+            return False, "Archive doesn't have game's files: try another copy"
+        return True, "Archive: unpacked and checked on Create"
     if item.get("disc_for"):
         if not disc_images.is_disc_image(path):
             return False, "Expects a disc image (.iso or .bin/.cue)"
@@ -1138,6 +1154,19 @@ def _unpack_archive(app, item, path):
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
+    if item.get("disc_images"):
+        # A game folder: a disc image inside is copied out like a picked
+        # disc (unpack_discs); else the folder with the game's files.
+        disc = next((os.path.join(r, f) for r, _d, fs in os.walk(out_dir) for f in sorted(fs)
+                     if os.path.splitext(f)[1].lower() in (".cue", ".iso", ".img")), None) or \
+            next((os.path.join(r, f) for r, _d, fs in os.walk(out_dir) for f in fs if f.lower().endswith(".bin")
+                  and os.path.getsize(os.path.join(r, f)) > 50 << 20), None)
+        if disc:
+            return disc
+        root = _game_root(out_dir, item)
+        while root == out_dir and len(os.listdir(root)) == 1 and os.path.isdir(os.path.join(root, os.listdir(root)[0])):
+            root = out_dir = os.path.join(root, os.listdir(root)[0])
+        return root
     picked = archives.main_file(out_dir, exts or None)
     if not picked:
         raise RuntimeError(f"Nothing usable found inside {os.path.basename(path)}")

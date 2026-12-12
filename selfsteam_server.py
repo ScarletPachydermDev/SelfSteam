@@ -7531,7 +7531,7 @@ def _rd_list_rows(state, picked, item, folder):
             href = _rd_url(state, picked, rd_pick=pick, rd_dir=e.path)
             rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="folder-icon">&#128193;</span>{html.escape(e.name)}</a>')
         elif (takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name))) or \
-                (item.get("disc_images") and disc_images.is_disc_image(e.name)):
+                (item.get("disc_images") and (disc_images.is_disc_image(e.name) or archives.is_archive(e.name))):
             href = _rd_url(state, {**picked, pick: e.path}, rd_pick="", rd_dir="")
             rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="file-icon">&#128190;</span>{html.escape(e.name)}</a>')
     return "".join(rows) or '<div class="row" style="color:var(--text-dim)">Nothing here.</div>'
@@ -7551,7 +7551,7 @@ def _rd_browser(state, app, picked, item):
     exts, takes_file, _folder = recomps.input_kinds(item)
     accept = ",".join(sorted(set(exts) | {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"})) if exts else ""
     if item.get("disc_images"):  # a game folder: uploaded as its disc
-        takes_file, accept = True, ".iso,.bin,.img"
+        takes_file, accept = True, ".iso,.bin,.img,.zip,.7z,.rar"
     upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
     upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
@@ -7613,8 +7613,19 @@ def _rd_hint(app, item):
     else:
         items = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in copies)
         body = f'<div>{"Needs:" if len(copies) == 1 else "Needs one of:"}<ul class="rd-hint-list">{items}</ul></div>'
-    if item.get("help"):
-        body = f'<div>{body}<div class="rd-hint-help">{html.escape(item["help"])}</div></div>'
+    # Where the wording comes from, and what SS can do with it. (The
+    # developer's own longer help text is left out: too much here.)
+    notes = []
+    if not recomps.is_checked(app, item):
+        notes.append("SS can't verify your pick before Create, developer listed no files.")
+    if item.get("disc_images"):
+        notes.append("SS can try to work out build with .iso, .bin/.cue or compressed file.")
+    if item.get("by_selfsteam"):  # an input SS adds itself: nothing to attribute
+        return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
+    foot = "From recomp developer setup file."
+    if notes:
+        foot += "<br>" + " ".join(notes)
+    body = f'<div>{body}<div class="rd-hint-help">{foot}</div></div>'
     return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
 
 
@@ -7654,7 +7665,7 @@ def _rd_optional_html(state, app, picked, item):
     {f'<div class="picker-list"><div class="dlc-added-list">{add}</div></div>' if add else ""}
     {check}
     {_rd_browser(state, app, picked, item) if is_open else ""}
-    {_rd_hint(app, item)}
+    {"" if rows else _rd_hint(app, item)}
   </div>""", ok
 
 
