@@ -7602,6 +7602,23 @@ def _rd_check_line(ok, message):
     return ""
 
 
+_RL_WORDMARK = None
+
+
+def _rd_rl_header():
+    """Left panel's header: "EasySetup recomps from RecompLauncher", in
+    RecompLauncher's own badge and wordmark, linking to their site."""
+    global _RL_WORDMARK
+    if _RL_WORDMARK is None:
+        with open(os.path.join(os.path.dirname(__file__), "vendor", "recomplauncher-wordmark.svg")) as f:
+            _RL_WORDMARK = f.read().strip()
+    bolt = ('<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" '
+            'stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>')
+    return (f'<a class="rd-rl-head" href="https://recomplauncher.com/" target="_blank" rel="noopener" '
+            f'title="Open RecompLauncher site"><span class="rd-easy">{bolt}Easy Setup</span>'
+            f'<span>recomps from</span>{_RL_WORDMARK}</a>')
+
+
 def _rd_hint(app, item):
     """One copy inline; several as a bullet list under "Needs one of";
     a folder's several games under "Needs folder with"."""
@@ -7793,6 +7810,7 @@ def _rd_left_html(state, games, reports, app, picked):
                   f'Create Steam Shortcut</button>')
     return f"""
 <div class="card">
+  {_rd_rl_header()}
   <div class="rd-left-scroll" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:2px">{"".join(parts)}</div>
   {button}
 </div>"""
@@ -7991,6 +8009,9 @@ def render_rnd(params):
   border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
+.rd-rl-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.8rem; color: #0b1220; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+.rd-easy { display: inline-flex; align-items: center; gap: 0.3rem; background: #2ee6d6; color: #0b1220; border-radius: 7px; padding: 0.2rem 0.55rem; font-size: 0.85rem; font-weight: 700; }
+.rd-rl-logo { height: 1.05rem; width: auto; }
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .rd-hint-list li { margin: 0.1rem 0; }
 .rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
