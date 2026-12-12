@@ -11,6 +11,7 @@ Linux builds run natively, Windows-only builds through Proton (Steam's
 own, set per shortcut). A prepare step runs only for Linux builds so far.
 """
 import fnmatch
+import disc_images
 import subprocess
 import json
 import hashlib
@@ -189,11 +190,117 @@ _INPUT_ROLES = ("game", "disc", "dlc", "update", "other", "key")
 def inputs(app):
     launcher = app.get("launcher") or {}
     if launcher.get("inputs"):
-        return _switch_inputs(app, launcher["inputs"])
+        return _pc_disc_inputs(app, _switch_inputs(app, launcher["inputs"]))
     game = launcher.get("game")
     if isinstance(game, dict):
-        return _switch_inputs(app, [_game_as_input(game)])
+        return _pc_disc_inputs(app, _switch_inputs(app, [_game_as_input(game)]))
     return []
+
+
+# Files that show a PC game's folder is the right one, for recomps that
+# only ask for "your game folder": a disc image is checked against them
+# when it is picked. Overbright's are the ones its own --check-game needs.
+_FOLDER_FILES = {
+    "overbright": ["GLOBAL/GlobalB.lzc", "GLOBAL/GLOBALB.BUN", "GLOBAL/InGameCommon.bun", "FRONTEND/FrontB.lzc",
+                   "LANGUAGES/English.bin", "CARS/TEXTURES.BIN", "CARS/WHEELS/TEXTURES.BIN",
+                   "TRACKS/L4RA.BUN", "TRACKS/STREAML4RA.BUN"],
+}
+# A recomp's own check of a game folder, run once SelfSteam has made it
+# from discs: its "error" lines stop Create.
+FOLDER_CHECKS = {"overbright": ["game", "--check-game", "{folder}"]}
+
+
+def _pc_disc_inputs(app, items):
+    """A PC recomp that asks for the installed game's folder also takes
+    the game's discs (.iso, .bin/.cue): SelfSteam copies the files off
+    them into a folder (discs_into), and a second disc row is there for
+    games that came on two."""
+    if app.get("origin") != "pc":
+        return items
+    out = []
+    for item in items:
+        out.append(item)
+        _exts, takes_file, takes_folder = input_kinds(item)
+        if takes_folder and not takes_file and item.get("role", "game") == "game":
+            iid = item.get("id", "game")
+            out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(app["id"]) or [],
+                       "help": ((item.get("help") or "") + " Or pick its disc (.iso or .bin/.cue): SelfSteam copies "
+                                "the game's files off it.").strip()}
+            out.append({"id": f"{iid}-disc2", "role": "disc", "optional": True, "disc_for": iid,
+                        "label": "Disc 2 (.iso or .bin/.cue)", "title": "Disc 2",
+                        "formats": [{"type": "file", "extensions": ["iso", "bin", "cue", "img"]}],
+                        "needs": "The game's second disc, if it came on more than one"})
+    return out
+
+
+def disc_check(item, paths):
+    """(ok, message) for the discs picked for a folder input."""
+    names = set()
+    for p in paths:
+        try:
+            names |= {n.lower() for n in disc_images.list_files(p)}
+        except (OSError, ValueError) as e:
+            return False, f"{os.path.basename(p)}: {e}"
+    want = item.get("needs_files") or []
+    if not want:
+        return True, "Disc: its files are copied out when you click Create"
+    have = [w for w in want if w.lower() in names]
+    if not have:
+        return False, "This disc doesn't have the game's files (a repack or another game?): try another copy"
+    if len(have) < len(want):
+        return False, "Has only part of the game's files: add its other disc too"
+    return True, "Disc: has the game's files, copied out when you click Create"
+
+
+def unpack_discs(app, item, picked, on_progress=lambda _d, _t: None):
+    """Copy the files off the picked discs into one folder beside the
+    install, and return the folder holding the game's files."""
+    iid = item.get("id", "game")
+    discs = [picked[iid]] + [picked[k] for k in sorted(picked) if k.startswith(f"{iid}-disc")]
+    dest = os.path.join(unpacked_dir(app), f"discs-{iid}")
+    marker = os.path.join(dest, ".selfsteam-unpacked")
+    stamp = json.dumps([[p, os.path.getsize(p)] for p in discs])
+    if os.path.isfile(marker) and open(marker).read() == stamp:
+        return _game_root(dest, item)
+    if os.path.isdir(dest):
+        _make_writable(dest)
+        shutil.rmtree(dest)
+    os.makedirs(dest)
+    for n, disc in enumerate(discs):
+        disc_images.extract(disc, dest, lambda d, t, n=n: on_progress(n * 1000 + d * 1000 // max(t, 1), len(discs) * 1000))
+    _make_writable(dest)
+    with open(marker, "w") as f:
+        f.write(stamp)
+    return _game_root(dest, item)
+
+
+def run_folder_check(app, dest, check, folder):
+    """Run the recomp's own game-folder check: its "error" lines, or
+    None when it found nothing wrong (warnings don't stop Create)."""
+    exe = next((os.path.join(r, check[0]) for r, _d, f in os.walk(dest) if check[0] in f), None)
+    if not exe:
+        return None  # not there to ask: the recomp checks it at start
+    argv = host_exec.wrap([exe, *[a.replace("{folder}", folder) for a in check[1:]]])
+    try:
+        out = subprocess.run(argv, capture_output=True, text=True, errors="replace", timeout=300).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    errors = [ln.strip()[len("error:"):].strip() for ln in out.splitlines() if ln.strip().lower().startswith("error:")]
+    return f"The game files aren't usable: {'; '.join(errors)}" if errors else None
+
+
+def _game_root(dest, item):
+    """The folder (dest or one below it) that has the game's files."""
+    want = item.get("needs_files") or []
+    if not want:
+        return dest
+    for root, dirs, _files in os.walk(dest):
+        if root.count(os.sep) - dest.count(os.sep) > 2:
+            dirs[:] = []
+            continue
+        if not _missing_contents({"contains": want[:2]}, root):
+            return root
+    return dest
 
 
 SWITCH_KEYS_ID = "selfsteam-keys"
@@ -717,13 +824,24 @@ def _archive_dump_check(app, item, path, exts):
     return None
 
 
-def check_input(app, item, path):
+def check_input(app, item, path, picked=None):
     """(ok, message) for a picked file or folder. A copy matching a
     listed dump is verified. Without a dump match, a Nintendo 64
     header's game code is checked against the recomp's ids. Other checks
     are not known to SelfSteam yet, so such a copy passes with a note."""
     exts, takes_file, takes_folder = input_kinds(item)
-    if item.get("switch_keys"):
+    if item.get("disc_images") and os.path.isfile(path) and disc_images.is_disc_image(path):
+        iid = item.get("id", "game")
+        others = [v for k, v in sorted((picked or {}).items()) if k.startswith(f"{iid}-disc") and os.path.isfile(v)]
+        return disc_check(item, [path] + others)
+    if item.get("disc_for"):
+        if not disc_images.is_disc_image(path):
+            return False, "Expects a disc image (.iso or .bin/.cue)"
+        try:
+            disc_images.list_files(path)
+        except (OSError, ValueError) as e:
+            return False, str(e)
+        return True, ""
         if os.path.isdir(path):
             return False, "Expects the keys file, not a folder"
         with open(path, errors="replace") as f:
@@ -916,6 +1034,8 @@ def keep_input(app, item, path, on_progress=lambda _d, _t: None):
     - into: a picked folder or file is copied into the recomp's folder;
     - contains (and check.file): files that must then be there.
     Anything else stays where it is."""
+    if item.get("disc_for") or (item.get("disc_images") and disc_images.is_disc_image(path)):
+        return path  # discs are copied out together, by unpack_discs
     path = _unpack_archive(app, item, path)
     if item.get("extract") and os.path.isfile(path):
         path = _extract_disc(app, item, path, on_progress)

@@ -60,6 +60,7 @@ import recomp_settings
 import multipart_upload
 import nsp_metadata
 import archives
+import disc_images
 import shutil
 import ra_overscan
 import retroarch_cores
@@ -7529,7 +7530,8 @@ def _rd_list_rows(state, picked, item, folder):
         if e.is_dir():
             href = _rd_url(state, picked, rd_pick=pick, rd_dir=e.path)
             rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="folder-icon">&#128193;</span>{html.escape(e.name)}</a>')
-        elif takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name)):
+        elif (takes_file and (not exts or os.path.splitext(e.name)[1].lower() in exts or archives.is_archive(e.name))) or \
+                (item.get("disc_images") and disc_images.is_disc_image(e.name)):
             href = _rd_url(state, {**picked, pick: e.path}, rd_pick="", rd_dir="")
             rows.append(f'<a href="{html.escape(href, quote=True)}"><span class="file-icon">&#128190;</span>{html.escape(e.name)}</a>')
     return "".join(rows) or '<div class="row" style="color:var(--text-dim)">Nothing here.</div>'
@@ -7548,6 +7550,8 @@ def _rd_browser(state, app, picked, item):
     source = state.get("rd_source") or "local"
     exts, takes_file, _folder = recomps.input_kinds(item)
     accept = ",".join(sorted(set(exts) | {".zip", ".7z", ".rar", ".tar", ".gz", ".xz"})) if exts else ""
+    if item.get("disc_images"):  # a game folder: uploaded as its disc
+        takes_file, accept = True, ".iso,.bin,.img"
     upload_action = _rd_url(state, picked, rd_pick=iid).replace("/recomps?", f"/recomps/upload?slot={urllib.parse.quote(iid)}&", 1)
     upload_panel = (f'<form method="post" enctype="multipart/form-data" action="{html.escape(upload_action, quote=True)}">'
                     f'<input type="file" name="file"{f" accept={chr(34)}{accept}{chr(34)}" if accept else ""} '
@@ -7682,7 +7686,7 @@ def _rd_inputs_html(state, app, picked):
                       f'{title}{star}</span>'
                       f'<span id="rd-{html.escape(iid, quote=True)}-progress" class="upload-status rd-upload-progress" style="display:none"></span>')
         if path and os.path.exists(path):
-            ok, message = recomps.check_input(app, item, path)
+            ok, message = recomps.check_input(app, item, path, picked)
             all_ok = all_ok and ok
             rest = {k: v for k, v in picked.items() if k != iid}
             if item.get("switch_keys"):
@@ -8376,7 +8380,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                     _recomp_job_update(app_id, step=f"Extracting {name} ({done * 100 // total}%)")
 
                 _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
-                ok, message = recomps.check_input(app, item, path)
+                ok, message = recomps.check_input(app, item, path, picked)
                 if ok and archives.is_archive(path) and message.startswith("Archive"):
                     _recomp_job_update(app_id, step=f"Decompressing {os.path.basename(path)}")
                     unpacked = recomps.keep_input(app, item, path, on_progress)
@@ -8392,6 +8396,23 @@ def _start_recomp_job(app, picked, name, art_urls):
                         _recomp_job_update(app_id, step=f"Unpacking game ({done * 100 // max(total, 1)}%)")
                     _recomp_job_update(app_id, step="Unpacking game")
                     kept[item.get("id", "game")] = recomps.unpack_switch(app, item, kept, on_unpack)
+            # A PC game picked as its discs: the files copied off them
+            # into one folder, which the recomp's own check then reads.
+            for item in items.values():
+                iid = item.get("id", "game")
+                if item.get("disc_images") and kept.get(iid) and os.path.isfile(kept[iid]):
+                    def on_copy(done, total):
+                        _recomp_job_update(app_id, step=f"Copying files off the discs ({done * 100 // max(total, 1)}%)")
+                    _recomp_job_update(app_id, step="Copying files off the discs")
+                    kept[iid] = recomps.unpack_discs(app, item, kept, on_copy)
+                    for k in [k for k in kept if k.startswith(f"{iid}-disc")]:
+                        del kept[k]
+                    check = recomps.FOLDER_CHECKS.get(app_id)
+                    if check:
+                        _recomp_job_update(app_id, step="Checking game files")
+                        problem = recomps.run_folder_check(app, dest, check, kept[iid])
+                        if problem:
+                            raise RuntimeError(problem)
             if (app.get("launcher") or {}).get("prepare"):
                 label = "Recompiling, might take some time"
                 _recomp_job_update(app_id, step=label)
@@ -10245,7 +10266,7 @@ class Handler(BaseHTTPRequestHandler):
         dest_dir = os.path.join(_RA_UPLOAD_DIR, "recomps", app["id"])
         item = next(i for i in recomps.shown_inputs(app) if i.get("id", "game") == slot)
         _exts, takes_file, takes_folder = recomps.input_kinds(item)
-        into_folder = takes_folder and not takes_file
+        into_folder = takes_folder and not takes_file and not item.get("disc_images")
         if into_folder:
             # A folder input: its files are uploaded into a folder of
             # their own, which is what the recomp is given.
