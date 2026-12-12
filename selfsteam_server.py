@@ -7616,7 +7616,10 @@ def _rd_hint(app, item):
     # Where the wording comes from, and what SS can do with it. (The
     # developer's own longer help text is left out: too much here.)
     notes = []
-    if not recomps.is_checked(app, item):
+    # Only where it matters: a required folder with nothing to check it
+    # by ("your game folder"). Named files and optional extras are clear.
+    if (not item.get("optional") and recomps.input_kinds(item)[2]
+            and not recomps.is_checked(app, item)):
         notes.append("SS can't verify your pick before Create, developer listed no files.")
     if item.get("disc_images"):
         notes.append("SS can try to work out build with .iso, .bin/.cue or compressed file.")
