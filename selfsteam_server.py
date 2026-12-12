@@ -8206,7 +8206,8 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
            'onclick="selfsteamRdSetting(this, true)">Set defaults</button>')
     bottom = (f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>More settings could be available in game, '
               f'check the <a href="{rl}" target="_blank" rel="noopener">RecompLauncher readme</a> for this game.</div></div>')
-    return f'<div id="rd-settings" class="rd-settings">{hidden}{top}{"".join(blocks)}{bottom}</div>'
+    return (f'<div id="rd-settings" class="rd-settings">{hidden}'
+            f'<div class="rd-set-top">{bottom}{top}</div>{"".join(blocks)}</div>')
 
 
 _RD_SETTINGS_CSS = """<style>
@@ -8229,7 +8230,10 @@ _RD_SETTINGS_CSS = """<style>
   opacity:0; transition:opacity 0.2s, transform 0.2s; pointer-events:none; }
 .rd-toast.show { opacity:1; transform:translate(-50%, 0); }
 .rd-set-note { font-size:0.85rem; color:var(--text-dim); }
-.rd-set-defaults { width:auto; align-self:flex-end; padding:0.45rem 1rem; }
+.rd-set-defaults { width:auto; padding:0.45rem 1rem; }
+.rd-set-top { display:flex; align-items:stretch; gap:0.6rem; }
+.rd-set-top .rd-hint { flex:1; margin-top:0; }
+.rd-set-top .rd-set-defaults { flex:0 0 auto; height:auto; margin:0; }
 .rd-tabs { display:flex; gap:0.2rem; border-bottom:2px solid var(--border, #ddd); }
 .rd-tab { padding:0.55rem 1rem; color:var(--text-dim); text-decoration:none; font-weight:600;
   border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:8px 8px 0 0; }
