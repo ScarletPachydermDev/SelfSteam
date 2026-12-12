@@ -1030,13 +1030,12 @@ input[type=file]::file-selector-button {
   text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .gallery-sections { row-gap: 18px; padding-bottom: 2.5rem; }
-/* Games: RetroArch, emulator and recomp games in one wrapping row, each
-   kind after a thin vertical divider with its name written up it. */
-.games-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; }
-.games-divider { flex: 0 0 22px; align-self: stretch; display: flex; align-items: center; justify-content: center;
-  border-left: 3px solid var(--c); padding-left: 4px; }
-.games-divider span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.75rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); white-space: nowrap; }
+/* Games: RetroArch, emulator and recomp games in one grid, each kind
+   after a poster-sized card in its colour with its name. */
+.games-divider { width: 166px; height: 249px; border-radius: 8px; background: var(--c); color: #fff;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px; box-sizing: border-box; }
+.games-divider span { font-size: 1.25rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  overflow-wrap: anywhere; }
 @media (max-width: 600px) {
   .add-card { gap: 1rem; padding: 10px 1.4rem 10px 10px; }
   .add-card-tile { width: 99px; height: 149px; }
@@ -8153,18 +8152,18 @@ def render_gallery(design="a"):
     def cards(name, items):
         if name != "Games" or design == "b":
             return "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
-        # One Games row, its kinds side by side, each after a vertical
-        # divider with its name: RetroArch, emulators, recomps.
+        # One Games grid, its kinds one after another, each after a
+        # poster-sized card naming it: RetroArch, emulators, recomps.
         kinds = [("RetroArch", "retroarch", lambda s: s.get("ra_console") and not s.get("recomp")),
                  ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
-                 ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
+                 ("Recomp/<wbr>decomp", "recomp", lambda s: s.get("recomp"))]
         out = ""
         for label, kind, test in kinds:
             mine = [s for s in items if test(s)]
             if mine:
                 out += (f'<div class="games-divider" style="--c:{_KIND_COLOURS[kind]}"><span>{label}</span></div>'
                         + "".join(_poster_card_html(s, pending_removal_appids, design) for s in mine))
-        return f'<div class="games-row">{out}</div>'
+        return out
 
     sections_html = "".join(
         _gallery_heading_html(name, design) + cards(name, items)
