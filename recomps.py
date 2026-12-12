@@ -46,7 +46,7 @@ CONSOLE_NAMES = {
     "ps5": "PlayStation 5", "psp": "PSP", "vita": "PS Vita", "xbox": "Xbox",
     "x360": "Xbox 360", "genesis": "Genesis", "saturn": "Saturn",
     "dc": "Dreamcast", "arcade": "Arcade", "pc": "PC", "mobile": "Mobile",
-    "amiga": "Amiga", "pce": "PC Engine", "other": "Other",
+    "amiga": "Amiga", "pce": "PC Engine", "atari2600": "Atari 2600", "other": "Other",
 }
 
 _lock = threading.Lock()

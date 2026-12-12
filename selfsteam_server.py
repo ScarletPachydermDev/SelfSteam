@@ -7300,7 +7300,7 @@ _RD_CONSOLE_ICONS = {
     "gbc": "game-boy-color", "gba": "game-boy-advance", "ds": "nintendo-ds", "3ds": "nintendo-3ds",
     "ps1": "playstation-1", "ps2": "playstation-2", "psp": "psp",
     "genesis": "sega-genesis", "saturn": "sega-saturn", "dc": "sega-dreamcast",
-    "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine",
+    "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine", "atari2600": "atari-2600",
     # Symbol only (cut from the same set's full logos), and PC's own.
     "gc": "gamecube-iso", "switch": "switch-iso", "x360": "x360-iso", "xbox": "xbox-iso",
     "mobile": "android-iso", "pc": "pc", "switch2": "switch2-iso",
