@@ -1603,6 +1603,76 @@ function selfsteamUploadFetch(input, swapIds, urlFn, onDone) {
     .catch(function () { selfsteamUploadSend(input, swapIds, urlFn, onDone); });
 }
 
+// RetroArch and Emulators: uploads run in the background, so other
+// files can be picked meanwhile. Each shows its progress on its row
+// (redrawn after every page change) and, once done, is applied to the
+// page as it is then; kept and re-applied until the page shows it, in
+// case a page change was already on its way.
+window.selfsteamBg = window.selfsteamBg || {up: {}, landed: []};
+function selfsteamBgShow() {
+  Object.keys(window.selfsteamBg.up).forEach(function (k) {
+    var u = window.selfsteamBg.up[k];
+    var el = document.getElementById(u.prefix + "-upload-status");
+    if (!el) return;
+    el.style.display = "inline-flex";
+    el.classList.toggle("upload-error", !!u.error);
+    el.innerHTML = u.error ? u.error : "Uploading " + u.pct + "% <span class='spinner'></span>";
+  });
+}
+function selfsteamBgLand() {
+  var q = new URLSearchParams(location.search), tab = null;
+  window.selfsteamBg.landed = window.selfsteamBg.landed.filter(function (j) {
+    var cur = q.get(j.key) || "";
+    var shown = j.append ? j.append.every(function (v) { return cur.split("\x1f").indexOf(v) >= 0; })
+                         : cur === j.set[j.key];
+    if (shown) return false;
+    if (j.append) {
+      var list = cur ? cur.split("\x1f") : [];
+      j.append.forEach(function (v) { if (list.indexOf(v) < 0) list.push(v); });
+      q.set(j.key, list.join("\x1f"));
+    } else {
+      Object.keys(j.set).forEach(function (k) { if (j.set[k]) q.set(k, j.set[k]); else q.delete(k); });
+    }
+    tab = j.tab;
+    return true;
+  });
+  if (!tab) return;
+  var url = location.pathname + "?" + q.toString() + location.hash;
+  if (tab === "em") selfsteamEmFetch(url); else selfsteamRaFetch(url);
+}
+if (!window.selfsteamAfterSwap) window.selfsteamAfterSwap = function () { selfsteamBgShow(); selfsteamBgLand(); };
+window.addEventListener("beforeunload", function (e) {
+  if (Object.keys(window.selfsteamBg.up).some(function (k) { return !window.selfsteamBg.up[k].error; })) e.preventDefault();
+});
+function selfsteamBgUpload(input, prefix, tab) {
+  var file = input.files[0];
+  if (!file) return;
+  var key = prefix + ":" + Date.now();
+  var u = window.selfsteamBg.up[key] = {prefix: prefix, pct: 0};
+  selfsteamBgShow();
+  var data = new FormData();
+  for (var i = 0; i < input.files.length; i++) data.append("file", input.files[i]);
+  var action = input.form.getAttribute("action").split("#")[0] + "&json=1";
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", action);
+  xhr.upload.onprogress = function (e) {
+    if (e.lengthComputable) { u.pct = Math.floor(e.loaded * 100 / e.total); selfsteamBgShow(); }
+  };
+  var fail = function () { u.error = "Upload failed, try again"; selfsteamBgShow(); };
+  xhr.onload = function () {
+    var j = null;
+    try { j = JSON.parse(xhr.responseText); } catch (err) {}
+    if (xhr.status !== 200 || !j || !j.key) { fail(); return; }
+    delete window.selfsteamBg.up[key];
+    j.tab = tab;
+    window.selfsteamBg.landed.push(j);
+    selfsteamBgLand();
+  };
+  xhr.onerror = fail;
+  xhr.send(data);
+  input.value = "";
+}
+
 function selfsteamUploadSend(input, swapIds, urlFn, onDone) {
   var form = input.form;
   var data = new FormData(form);
@@ -3101,7 +3171,7 @@ def _ra_picker_section(prefix, label, state, already_installed=None):
     # this.form.submit() if fetch throws, same as every other nav helper.
     upload_panel = f"""
     <form method="post" enctype="multipart/form-data" action="{upload_action}">
-      <input type="file" name="file" onchange="selfsteamShowUploading('{dom_prefix}'); selfsteamUploadFetch(this, SELFSTEAM_RA_SWAP_IDS, selfsteamRaOverscanUrl)">
+      <input type="file" name="file" onchange="selfsteamBgUpload(this, '{dom_prefix}', 'ra')">
     </form>"""
 
     abs_path = _ra_safe_join(rel_path)
@@ -4567,7 +4637,7 @@ def _em_picker_section(prefix, label, state, already_installed=None, info_toolti
     upload_action = f"/new/upload-em?{_em_qs(state)}&slot={prefix}{_em_fragment(state)}"
     upload_panel = f"""
     <form method="post" enctype="multipart/form-data" action="{upload_action}">
-      <input type="file" name="file" onchange="selfsteamShowUploading('{dom_prefix}'); selfsteamEmUploadFetch(this)">
+      <input type="file" name="file" onchange="selfsteamBgUpload(this, '{dom_prefix}', 'em')">
     </form>"""
 
     abs_path = _ra_safe_join(rel_path)
@@ -4760,7 +4830,7 @@ def _em_extra_picker_section(state):
         upload_panel = f"""
     <form method="post" enctype="multipart/form-data" action="{upload_action}">
       <input type="file" name="file"
-             onchange="selfsteamShowUploading('em-extra'); selfsteamEmUploadFetch(this)">
+             onchange="selfsteamBgUpload(this, 'em-extra', 'em')">
     </form>"""
         extra_rel_path = _em_start_relpath(state, "em_extrapath")
         extra_abs_path = _ra_safe_join(extra_rel_path)
@@ -4931,7 +5001,7 @@ def _em_dlc_picker_section(state):
         upload_panel = f"""
     <form method="post" enctype="multipart/form-data" action="{upload_action}">
       <input type="file" name="file"
-             onchange="selfsteamShowUploading('em-dlc'); selfsteamEmUploadFetch(this)">
+             onchange="selfsteamBgUpload(this, 'em-dlc', 'em')">
     </form>"""
 
         dlc_rel_path = _em_start_relpath(state, "em_dlcpath")
@@ -9970,6 +10040,9 @@ class Handler(BaseHTTPRequestHandler):
             overrides["ra_sgdb_q"] = ""
             overrides["ra_sgdb_cleared"] = ""
             overrides["ra_name_cleared"] = ""
+        if params.get("json"):  # a background upload: the page applies it itself
+            self._send_json({"key": file_key, "set": overrides})
+            return
         self._redirect(_ra_url("/new", ra_state, **overrides))
 
     def _handle_rd_upload(self):
@@ -10073,6 +10146,9 @@ class Handler(BaseHTTPRequestHandler):
             overrides["em_sgdb_q"] = ""
             overrides["em_sgdb_cleared"] = ""
             overrides["em_name_cleared"] = ""
+        if params.get("json"):  # a background upload: the page applies it itself
+            self._send_json({"key": file_key, "set": overrides})
+            return
         self._redirect(_em_url("/new", em_state, **overrides))
 
     def _handle_em_dlc_upload(self):
@@ -10125,6 +10201,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         existing = _em_dlc_paths_list(em_state)
+        added = []
         for filename, tmp_path in saved:
             safe_name = os.path.basename(filename) if filename else os.path.basename(tmp_path)
             dest_path = os.path.join(dest_dir, safe_name)
@@ -10134,9 +10211,13 @@ class Handler(BaseHTTPRequestHandler):
             # picker's own upload handler.
             os.replace(tmp_path, dest_path)
             rel_path = os.path.relpath(dest_path, _RA_ROOT)
+            added.append(rel_path)
             if rel_path not in existing:
                 existing.append(rel_path)
 
+        if params.get("json"):  # a background upload: the page adds it itself
+            self._send_json({"key": "em_dlc_paths", "append": added})
+            return
         overrides = {"em_dlc_paths": _em_dlc_join(existing), "em_dlc_picker_open": ""}
         self._redirect(_em_url("/new", em_state, **overrides))
 
@@ -10178,13 +10259,18 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         existing = _em_extra_paths_list(em_state)
+        added = []
         for filename, tmp_path in saved:
             safe_name = os.path.basename(filename) if filename else os.path.basename(tmp_path)
             dest_path = os.path.join(dest_dir, safe_name)
             os.replace(tmp_path, dest_path)
             rel_path = os.path.relpath(dest_path, _RA_ROOT)
+            added.append(rel_path)
             if rel_path not in existing:
                 existing.append(rel_path)
+        if params.get("json"):  # a background upload: the page adds it itself
+            self._send_json({"key": "em_extra_paths", "append": added})
+            return
 
         overrides = {"em_extra_paths": _EM_DLC_SEP.join(existing), "em_extra_picker_open": ""}
         self._redirect(_em_url("/new", em_state, **overrides))
