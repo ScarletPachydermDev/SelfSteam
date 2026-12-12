@@ -158,7 +158,9 @@ def _write_flat(path, changes, toml):
     # only, and skip "key = value" lines (SuperTreasure does).
     assigns = [re.match(r"^\s*[^#;=\s][^=]*?(\s*=\s*)", ln) for ln in lines]
     styles = [m.group(1) for m in assigns if m]
-    eq = max(set(styles), key=styles.count) if styles else " = "
+    # A new file: "key=value", which every reader takes (TOML's own
+    # spacing is what its readers expect, and they take both too).
+    eq = max(set(styles), key=styles.count) if styles else (" = " if toml else "=")
     section = ""
     for i, line in enumerate(lines):
         sec = _section_of(line)
