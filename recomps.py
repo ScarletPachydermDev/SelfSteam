@@ -1222,31 +1222,40 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
     _switch_fonts(app, dest, on_line)
 
 
-# The Switch's shared fonts, by slot: 0 standard, 1 Simplified Chinese,
-# 3 Traditional Chinese, 4 Korean. Switch recomps look for them on
-# Debian's font paths, which SteamOS doesn't have, and without them a
-# game can crash at start (Captain Toad does, in its font setup).
-_SWITCH_FONT_SLOTS = {0: ["noto/NotoSans-Regular.ttf", "truetype/dejavu/DejaVuSans.ttf", "TTF/DejaVuSans.ttf"],
-                      1: ["noto-cjk/NotoSansCJK-Regular.ttc"], 3: ["noto-cjk/NotoSansCJK-Regular.ttc"],
-                      4: ["noto-cjk/NotoSansCJK-Regular.ttc"]}
+# The Switch's shared fonts, slots 0 to 4 (5 the recomp brings itself).
+# Switch recomps look for them on Debian's font paths, which SteamOS
+# doesn't have, and without them a game can crash at start (Captain
+# Toad does, in its font setup). Filled with the font the recomp ships
+# in slot 5 when there is one: its font code draws that one fine, where
+# a host .ttc (Noto CJK) crashed Super Mario 3D World mid-game.
+_SWITCH_FONT_SLOTS = range(5)
+_HOST_FONTS = ["TTF/DejaVuSans.ttf", "truetype/dejavu/DejaVuSans.ttf", "noto/NotoSans-Regular.ttf"]
 
 
 def _switch_fonts(app, dest, on_line):
-    """Fill a Switch recomp's missing shared fonts with the host's."""
+    """Fill a Switch recomp's missing shared fonts."""
     if app.get("origin") != "switch":
         return
     fonts = os.path.join(dest, "data", "fonts")
     if not os.path.isdir(fonts):
         return
+    own = os.path.join(fonts, "shared_5.ttf")
     roots = ["/run/host/fonts", "/run/host/usr/share/fonts", "/usr/share/fonts"]
-    for slot, names in _SWITCH_FONT_SLOTS.items():
+    source = own if os.path.isfile(own) else next(
+        (os.path.join(r, n) for n in _HOST_FONTS for r in roots if os.path.isfile(os.path.join(r, n))), None)
+    if not source:
+        return
+    marker = os.path.join(fonts, ".selfsteam-fonts")
+    for slot in _SWITCH_FONT_SLOTS:
         target = os.path.join(fonts, f"shared_{slot}.ttf")
-        if os.path.exists(target):
+        # Ones SelfSteam put there before (the marker says which) are redone.
+        ours = os.path.isfile(marker) and str(slot) in open(marker).read().split()
+        if os.path.exists(target) and not ours:
             continue
-        source = next((os.path.join(r, n) for r in roots for n in names if os.path.isfile(os.path.join(r, n))), None)
-        if source:
-            shutil.copyfile(source, target)
-            on_line(f"Font {slot}: {os.path.basename(source)}")
+        shutil.copyfile(source, target)
+        with open(marker, "a") as f:
+            f.write(f"{slot}\n")
+        on_line(f"Font {slot}: {os.path.basename(source)}")
 
 
 def shortcut_parts(app, dest, picked, game=None):
