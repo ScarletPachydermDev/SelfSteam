@@ -249,6 +249,9 @@ def read_config(app, dest, config_id):
     return _read_flat(path, toml=(fmt == "toml"))
 
 
+_PER_PAD = {"controller_preset": r"pad_preset_\d+"}
+
+
 def write_config(app, dest, config_id, changes):
     """Write keys into one config file, keeping the rest of it: a new
     file starts from the setup file's "new" keys, and its "ensure"
@@ -266,6 +269,12 @@ def write_config(app, dest, config_id, changes):
         if k not in current:
             todo[k] = str(v)
     todo.update(changes)
+    # A game that has started once keeps some settings per controller
+    # too, and those win over the global one (SuperTreasure's
+    # pad_preset_<n> over controller_preset): changed together.
+    for key, pattern in _PER_PAD.items():
+        if key in changes:
+            todo.update({k: changes[key] for k in current if re.fullmatch(pattern, k)})
     if cfg.get("format") == "json":
         _write_json(path, todo)
     else:
