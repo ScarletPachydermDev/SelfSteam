@@ -1030,6 +1030,13 @@ input[type=file]::file-selector-button {
   text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .gallery-sections { row-gap: 18px; padding-bottom: 2.5rem; }
+/* Games: RetroArch, emulator and recomp games in one wrapping row, each
+   kind after a thin vertical divider with its name written up it. */
+.games-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; }
+.games-divider { flex: 0 0 22px; align-self: stretch; display: flex; align-items: center; justify-content: center;
+  border-left: 3px solid var(--c); padding-left: 4px; }
+.games-divider span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.75rem; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-dim); white-space: nowrap; }
 @media (max-width: 600px) {
   .add-card { gap: 1rem; padding: 10px 1.4rem 10px 10px; }
   .add-card-tile { width: 99px; height: 149px; }
@@ -7056,8 +7063,8 @@ def _gallery_heading_html(name, design="a"):
     shortcuts added in Steam itself get orange."""
     kind = {v: k for k, v in _KIND_TITLES.items()}.get(name)
     if name == "Games":
-        line = (f"linear-gradient(to right, {_KIND_COLOURS['retroarch']} 50%, "
-                f"{_KIND_COLOURS['emulators']} 50%)")
+        line = (f"linear-gradient(to right, {_KIND_COLOURS['retroarch']} 33.3%, "
+                f"{_KIND_COLOURS['emulators']} 33.3% 66.6%, {_KIND_COLOURS['recomp']} 66.6%)")
     elif name == "Manually added":
         line = "linear-gradient(#fb8c00, #fb8c00)"
     elif kind:
@@ -8125,16 +8132,14 @@ def render_gallery(design="a"):
     # _poster_card_html's Edit link already branches on -- in this order.
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
     # whose kind it cannot know.
-    groups = {"Games": [], "Recomp/decomp": [], "Sites": [], "Apps": [], "Manually added": []}
+    groups = {"Games": [], "Sites": [], "Apps": [], "Manually added": []}
     if design == "b":
         groups = {"RetroArch": [], "Emulators": [], "Recomp/decomp": [], "Sites": [], "Apps": [], "Manually added": []}
         for shortcut in shortcuts:
             groups[_KIND_TITLES.get(_shortcut_kind(shortcut), "Manually added")].append(shortcut)
         shortcuts = []
     for shortcut in shortcuts:
-        if shortcut.get("recomp"):
-            groups["Recomp/decomp"].append(shortcut)
-        elif shortcut.get("ra_console") or shortcut.get("em_emulator"):
+        if shortcut.get("recomp") or shortcut.get("ra_console") or shortcut.get("em_emulator"):
             groups["Games"].append(shortcut)
         elif shortcut.get("url"):
             groups["Sites"].append(shortcut)
@@ -8145,9 +8150,24 @@ def render_gallery(design="a"):
     # One grid for every group, headings spanning a whole row: a heading
     # then always starts at the grid's own first column, however many
     # columns the window fits.
+    def cards(name, items):
+        if name != "Games" or design == "b":
+            return "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
+        # One Games row, its kinds side by side, each after a vertical
+        # divider with its name: RetroArch, emulators, recomps.
+        kinds = [("RetroArch", "retroarch", lambda s: s.get("ra_console") and not s.get("recomp")),
+                 ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
+                 ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
+        out = ""
+        for label, kind, test in kinds:
+            mine = [s for s in items if test(s)]
+            if mine:
+                out += (f'<div class="games-divider" style="--c:{_KIND_COLOURS[kind]}"><span>{label}</span></div>'
+                        + "".join(_poster_card_html(s, pending_removal_appids, design) for s in mine))
+        return f'<div class="games-row">{out}</div>'
+
     sections_html = "".join(
-        _gallery_heading_html(name, design)
-        + "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
+        _gallery_heading_html(name, design) + cards(name, items)
         for name, items in groups.items() if items
     )
     # Nothing at all to list: no title either, just the add card.
