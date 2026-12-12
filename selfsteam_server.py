@@ -8148,8 +8148,8 @@ _RD_RESTART_SENTENCES = re.compile(
     r"Restart the game after changing this setting)\.?", re.I)
 # Sentences that ask for a restart of the game or Steam: shown in bold.
 _RD_RESTART_BOLD = re.compile(
-    r"[^.;()]*(?:next time the game starts|restart(?:ing|s)? (?:the game|steam)|after (?:a )?restart\b|"
-    r"requires restarting)[^.;()]*[.]?", re.I)
+    r"(?:[^.;()]|\.(?=\d))*(?:next time the game starts|restart(?:ing|s)? (?:the game|steam)|after (?:a )?restart\b|"
+    r"requires restarting)(?:[^.;()]|\.(?=\d))*[.]?", re.I)
 
 
 def _rd_help_html(text):

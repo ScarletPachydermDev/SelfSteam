@@ -154,6 +154,11 @@ def _read_flat(path, toml):
 def _write_flat(path, changes, toml):
     lines = _read_lines(path)
     pending = dict(changes)
+    # The file's own way of writing a key: some games read "key=value"
+    # only, and skip "key = value" lines (SuperTreasure does).
+    assigns = [re.match(r"^\s*[^#;=\s][^=]*?(\s*=\s*)", ln) for ln in lines]
+    styles = [m.group(1) for m in assigns if m]
+    eq = max(set(styles), key=styles.count) if styles else " = "
     section = ""
     for i, line in enumerate(lines):
         sec = _section_of(line)
@@ -166,7 +171,7 @@ def _write_flat(path, changes, toml):
         full = f"{section}/{kv[0]}" if section else kv[0]
         if full in pending:
             indent = re.match(r"^\s*", line).group(0)
-            lines[i] = f"{indent}{kv[0]} = {pending.pop(full)}"
+            lines[i] = f"{indent}{kv[0]}{eq}{pending.pop(full)}"
     # What is not there yet: under its section, made if missing.
     for full, value in pending.items():
         sections, name = _split(full)
@@ -174,18 +179,18 @@ def _write_flat(path, changes, toml):
         if not sec_name:
             # Top-level keys go before the first section.
             at = next((i for i, ln in enumerate(lines) if _section_of(ln) is not None), len(lines))
-            lines.insert(at, f"{name} = {value}")
+            lines.insert(at, f"{name}{eq}{value}")
             continue
         start = next((i for i, ln in enumerate(lines) if _section_of(ln) == sec_name), None)
         if start is None:
             if lines and lines[-1].strip():
                 lines.append("")
-            lines += [f"[{sec_name}]", f"{name} = {value}"]
+            lines += [f"[{sec_name}]", f"{name}{eq}{value}"]
             continue
         end = next((i for i in range(start + 1, len(lines)) if _section_of(lines[i]) is not None), len(lines))
         while end > start + 1 and not lines[end - 1].strip():
             end -= 1
-        lines.insert(end, f"{name} = {value}")
+        lines.insert(end, f"{name}{eq}{value}")
     _save(path, "\n".join(lines) + "\n")
 
 
