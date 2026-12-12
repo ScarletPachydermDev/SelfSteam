@@ -6534,9 +6534,18 @@ def render_login(error=None):
   // and an empty field (server-side, see render_login's error path)
   // -- so this naturally loops until the right code goes in, no extra
   // logic needed here.
+  // Sent once: Enter after the 6th character used to send it again,
+  // and that second try (the code now used up) showed "Wrong code"
+  // although the first had signed in.
+  var selfsteamLoginSent = false;
+  var selfsteamLoginForm = document.getElementById("selfsteam-login-form");
+  selfsteamLoginForm.addEventListener("submit", function (e) {{
+    if (selfsteamLoginSent) e.preventDefault();
+    selfsteamLoginSent = true;
+  }});
   document.getElementById("selfsteam-login-code").addEventListener("input", function (e) {{
     e.target.value = e.target.value.toUpperCase();
-    if (e.target.value.length === 6) document.getElementById("selfsteam-login-form").submit();
+    if (e.target.value.length === 6 && !selfsteamLoginSent) {{ selfsteamLoginSent = true; selfsteamLoginForm.submit(); }}
   }});
   </script>
 </div>
