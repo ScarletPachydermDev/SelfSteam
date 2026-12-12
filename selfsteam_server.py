@@ -8098,6 +8098,15 @@ def _cancel_recomp_job(app_id):
         proc.terminate()
 
 
+def _rd_installed(app):
+    """Set up already (made by an earlier Create): its settings on the
+    Add page change the game's own files, which it reads, not ones kept
+    for a Create that would not run setup again."""
+    dest = recomps.install_dir(app)
+    return any(recomp_settings.config_path(app, dest, c) and os.path.isfile(recomp_settings.config_path(app, dest, c))
+               for c in recomp_settings.configs(app))
+
+
 def _rd_pending_dir(app_id):
     """Where settings picked before Create are kept: the game's files
     do not exist yet, so they are written here as if this were the
@@ -8138,6 +8147,8 @@ def _rd_settings_target(app, state):
     if appid and os.path.isdir(recomps.install_dir(app)):
         return recomps.install_dir(app), {"rd_set_id": app["id"], "rd_set_appid": appid,
                                           "rd_set_name": state.get("rd_edit_name") or ""}
+    if _rd_installed(app):
+        return recomps.install_dir(app), {"rd_set_id": app["id"]}
     return _rd_pending_dir(app["id"]), {"rd_set_id": app["id"]}
 
 
@@ -8293,7 +8304,7 @@ def _handle_rd_setting(params):
     if not app:
         return '<div id="rd-settings"><p class="recomp-msg bad">Unknown recomp</p></div>'
     editing = bool(appid)
-    dest = recomps.install_dir(app) if editing else _rd_pending_dir(rid)
+    dest = recomps.install_dir(app) if (editing or _rd_installed(app)) else _rd_pending_dir(rid)
     ctx = {"rd_set_id": rid}
     if editing:
         ctx.update({"rd_set_appid": appid, "rd_set_name": name})

@@ -77,8 +77,26 @@ def settings(app):
             continue
         if s["in"] != ARGS and s["in"] not in cfgs:
             continue  # a file the setup file does not describe
+        fix = _VALUE_FIXES.get((app.get("id"), s["id"]))
+        if fix and s["kind"] == "choice":
+            for c in s["choices"]:
+                key = next(iter(fix))
+                if key in c["set"] and c["label"] in fix[key]:
+                    c["set"][key] = fix[key][c["label"]]
         out.append(s)
     return out
+
+
+# Values the game itself reads differently from its setup file, found by
+# starting the game with each one. SuperTreasure 0.1.0 numbers its
+# languages its own way (its setup file has the Switch's codes, so
+# "English (UK)" gave Latin American Spanish).
+_VALUE_FIXES = {
+    ("supertreasure", "game_language"): {"game_language": {
+        "English (US)": "0", "Italiano": "1", "Deutsch": "2", "Français": "3", "Español": "4",
+        "Nederlands": "5", "日本語": "6", "English (UK)": "7", "Français (Canada)": "8",
+        "Español (Latinoamérica)": "9"}},
+}
 
 
 # -- config files ----------------------------------------------------------
