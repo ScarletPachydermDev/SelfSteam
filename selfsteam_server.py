@@ -1030,11 +1030,11 @@ input[type=file]::file-selector-button {
   text-transform: uppercase; letter-spacing: 0.06em; color: var(--text);
 }
 .gallery-sections { row-gap: 18px; padding-bottom: 2.5rem; }
-/* Games: RetroArch, emulator and recomp games in one grid, each kind
-   on its own rows after a thin line in its colour, with its name. */
-.games-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.6rem; margin: 0.2rem 0 -0.4rem; }
-.games-divider span { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--c); }
-.games-divider::after { content: ""; flex: 1; height: 2px; background: var(--c); border-radius: 1px; }
+/* Games: RetroArch, emulator and recomp games flow on in one grid; a
+   thin vertical line in the next kind's colour sits in the gap before
+   its first card. */
+.shortcut-poster.kind-start::before { content: ""; position: absolute; left: -10px; top: 0; bottom: 0;
+  width: 2px; border-radius: 1px; background: var(--c); }
 @media (max-width: 600px) {
   .add-card { gap: 1rem; padding: 10px 1.4rem 10px 10px; }
   .add-card-tile { width: 99px; height: 149px; }
@@ -8151,17 +8151,19 @@ def render_gallery(design="a"):
     def cards(name, items):
         if name != "Games" or design == "b":
             return "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
-        # One Games grid, each kind starting a new row under a thin line
-        # in its colour: RetroArch, emulators, recomps.
+        # One Games grid, kinds one after another (RetroArch, emulators,
+        # recomps), a thin line in its colour before each next kind.
         kinds = [("RetroArch", "retroarch", lambda s: s.get("ra_console") and not s.get("recomp")),
                  ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
                  ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
         out = ""
-        for label, kind, test in kinds:
+        for i, (label, kind, test) in enumerate(kinds):
             mine = [s for s in items if test(s)]
-            if mine:
-                out += (f'<div class="games-divider" style="--c:{_KIND_COLOURS[kind]}"><span>{label}</span></div>'
-                        + "".join(_poster_card_html(s, pending_removal_appids, design) for s in mine))
+            for n, sc in enumerate(mine):
+                card = _poster_card_html(sc, pending_removal_appids, design)
+                if n == 0 and out:
+                    card = card.replace('class="shortcut-poster', f'style="--c:{_KIND_COLOURS[kind]}" title="{label}" class="shortcut-poster kind-start', 1)
+                out += card
         return out
 
     sections_html = "".join(
