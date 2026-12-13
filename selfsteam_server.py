@@ -4545,26 +4545,26 @@ def _em_list_rows(abs_path, rel_path, state, path_key, file_key):
 def _recomp_hint_html(romfile, consoles, names=()):
     """"Recomp available: ..." under a picked ROM, each name opening the
     recomp's own page with this copy already picked. With none SelfSteam
-    can create, the names open their RecompLauncher pages instead."""
-    links = []
-    lead = "Recomp available"
-    for m in recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles,
-                               [n for n in names if n]):
-        app = m["app"]
-        if m["kind"] != "ready":
-            lead = ("Recomp at RecompLauncher, no Easy Setup" if m["kind"] == "manual"
-                    else "Recomp at RecompLauncher, SS can't set it up yet")
-            links.append(f'<a href="https://recomplauncher.com/game/{html.escape(urllib.parse.quote(app["id"]), quote=True)}" '
-                         f'target="_blank" rel="noopener">{html.escape(app.get("name") or app["id"])} &#8599;</a>')
-            continue
-        href = _rd_url({"rd_console": app.get("origin") or "other", "rd_game": app["id"]},
-                       {m["input"]: m["path"]} if m["input"] else None)
-        note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
-        links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
-    if not links:
+    can create, one link to RecompLauncher instead: any recomp's page
+    there lists every version of the same game."""
+    found = recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles, [n for n in names if n])
+    if not found:
         return ""
-    return (f'<div class="hint-row recomp-hint"><span class="info-icon">i</span>'
-            f'<span>{lead}: {", ".join(links)}</span></div>')
+    if found[0]["kind"] == "ready":
+        links = []
+        for m in found:
+            app = m["app"]
+            href = _rd_url({"rd_console": app.get("origin") or "other", "rd_game": app["id"]},
+                           {m["input"]: m["path"]} if m["input"] else None)
+            note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
+            links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
+        text = f'Recomp available: {", ".join(links)}'
+    else:
+        url = "https://recomplauncher.com/game/" + urllib.parse.quote(found[0]["app"]["id"])
+        why = "no Easy Setup" if found[0]["kind"] == "manual" else "SS can't set it up yet"
+        text = (f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener">'
+                f"Recomp at RecompLauncher but {why} &#8599;</a>")
+    return f'<div class="hint-row recomp-hint"><span class="info-icon">i</span><span>{text}</span></div>'
 
 
 def _em_romfile_display_name(emulator, romfile_rel):
