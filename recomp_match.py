@@ -1,4 +1,4 @@
-"""Finds Easy Setup recomps of a ROM picked in the RetroArch or
+"""Finds recomps of a ROM picked in the RetroArch or
 Emulators tab, for the "Recomp available" line under it.
 
 A game is matched on its console and its title. The title comes from
@@ -121,14 +121,21 @@ def _titles(path, consoles):
         elif "snes" in consoles and len(data) % 1024 == 512:
             data = data[512:]
         titles.append(_crc_title(zlib.crc32(data)))
-    return {_key(t) for t in titles if t} - {""}
+    return [t for t in titles if t]
+
+
+def _main_title(title):
+    """"Wave Race 64 - Kawasaki Jet Ski" -> "Wave Race 64". Only with a
+    number in it: "Tomb Raider - ..." would be taken for the first game."""
+    head = re.split(r"\s+-\s+|:\s+", title)[0]
+    return head if head != title and re.search(r"\d", head) else None
 
 
 _index = (None, {})
 
 
 def _games():
-    """(console, title) -> the Easy Setup recomps SelfSteam can create."""
+    """(console, title) -> the recomps with a Linux or Windows build."""
     global _index
     try:
         stamp = os.path.getmtime(recomps._CACHE_FILE)
@@ -138,7 +145,7 @@ def _games():
     if _index[0] != stamp:
         table = {}
         for app in recomps.catalog():
-            if not recomps._is_easy_setup(app) or recomps.unsupported_reason(app):
+            if recomps.platform(app) is None or app.get("id") in recomps._NOT_LINUX_IDS:
                 continue
             for game in (app.get("game") or "").split(";"):
                 if _key(game):
@@ -172,28 +179,44 @@ def _pick_for(app, path):
     return None, None, None
 
 
+def _kind(app):
+    """"ready" (SelfSteam can create it), "unsupported" (Easy Setup, but
+    needs something SelfSteam lacks) or "manual" (no Easy Setup)."""
+    if not recomps._is_easy_setup(app):
+        return "manual"
+    return "unsupported" if recomps.unsupported_reason(app) else "ready"
+
+
 _found = {}
 
 
-def find(path, consoles):
-    """The recomps of a picked ROM: [{app, input, path, problem}], the
-    ones this copy suits first, then by downloads."""
+def _apps(games, titles, consoles):
+    keys = {_key(t) for t in titles if t} - {""}
+    return {app["id"]: app for k in keys for c in consoles for app in games.get((c, k), [])}
+
+
+def find(path, consoles, names=()):
+    """The recomps of a picked ROM: [{app, kind, input, path, problem}],
+    the ones this copy suits first, then by downloads. All of one kind:
+    those that can't be created here are only told when none can. names:
+    what the user calls it, for a file name that doesn't tell."""
     if not path or not consoles or not os.path.isfile(path):
         return []
     try:
         games = _games()
         stat = os.stat(path)
-        key = (path, stat.st_size, stat.st_mtime, tuple(sorted(consoles)), _index[0])
+        key = (path, stat.st_size, stat.st_mtime, tuple(sorted(consoles)), tuple(names), _index[0])
         if key not in _found:
-            apps = {}
-            for title in _titles(path, consoles):
-                for console in consoles:
-                    for app in games.get((console, title), []):
-                        apps[app["id"]] = app
+            titles = _titles(path, consoles)
+            apps = (_apps(games, titles, consoles)
+                    or _apps(games, [_main_title(t) for t in titles], consoles)
+                    or _apps(games, names, consoles))
             out = []
-            for app in apps.values():
-                iid, pick, problem = _pick_for(app, path)
-                out.append({"app": app, "input": iid, "path": pick, "problem": problem})
+            kinds = {i: _kind(a) for i, a in apps.items()}
+            kind = next((k for k in ("ready", "unsupported", "manual") if k in kinds.values()), None)
+            for app in (a for i, a in apps.items() if kinds[i] == kind):
+                iid, pick, problem = _pick_for(app, path) if kind == "ready" else (None, None, None)
+                out.append({"app": app, "kind": kind, "input": iid, "path": pick, "problem": problem})
             out.sort(key=lambda m: (bool(m["problem"]), -int(m["app"].get("downloads") or 0)))
             if len(_found) > 200:
                 _found.clear()

@@ -3244,7 +3244,8 @@ def _ra_picker_section(prefix, label, state, already_installed=None):
     <div id="{dom_prefix}-upload-panel" style="display:{upload_display};margin-top:0.6rem">{upload_panel}</div>
     <div id="{dom_prefix}-local-panel" style="display:{local_display}">{local_panel}</div>"""
 
-    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.ra_consoles(state.get("ra_console", "")))
+    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.ra_consoles(state.get("ra_console", "")),
+                                     (state.get("ra_sgdb_q"), state.get("ra_edit_name")))
                    if prefix == "rom" and selected_file else "")
     return f"""
   <div class="field-group">
@@ -4535,17 +4536,26 @@ def _em_list_rows(abs_path, rel_path, state, path_key, file_key):
     return "".join(rows)
 
 
-def _recomp_hint_html(romfile, consoles):
+def _recomp_hint_html(romfile, consoles, names=()):
     """"Recomp available: ..." under a picked ROM, each name opening the
-    recomp's own page with this copy already picked."""
+    recomp's own page with this copy already picked. With none SelfSteam
+    can create, the names open their RecompLauncher pages instead."""
     links = []
-    for m in recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles):
+    lead = "Recomp available"
+    for m in recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles,
+                               [n for n in names if n]):
         app = m["app"]
+        if m["kind"] != "ready":
+            lead = ("Recomp at RecompLauncher, no Easy Setup" if m["kind"] == "manual"
+                    else "Recomp at RecompLauncher, SS can't set it up yet")
+            links.append(f'<a href="https://recomplauncher.com/game/{html.escape(urllib.parse.quote(app["id"]), quote=True)}" '
+                         f'target="_blank" rel="noopener">{html.escape(app.get("name") or app["id"])} &#8599;</a>')
+            continue
         href = _rd_url({"rd_console": app.get("origin") or "other", "rd_game": app["id"]},
                        {m["input"]: m["path"]} if m["input"] else None)
         note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
         links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
-    return f'<div class="recomp-hint">Recomp available: {", ".join(links)}</div>' if links else ""
+    return f'<div class="recomp-hint">{lead}: {", ".join(links)}</div>' if links else ""
 
 
 def _em_romfile_display_name(emulator, romfile_rel):
@@ -4726,7 +4736,8 @@ def _em_picker_section(prefix, label, state, already_installed=None, info_toolti
     <div id="{dom_prefix}-upload-panel" style="display:{upload_display};margin-top:0.6rem">{upload_panel}</div>
     <div id="{dom_prefix}-local-panel" style="display:{local_display}">{local_panel}</div>"""
 
-    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.em_consoles(state.get("em_emulator", "")))
+    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.em_consoles(state.get("em_emulator", "")),
+                                     (state.get("em_sgdb_q"), state.get("em_edit_name")))
                    if prefix == "rom" and selected_file else "")
     return f"""
   <div class="field-group">
