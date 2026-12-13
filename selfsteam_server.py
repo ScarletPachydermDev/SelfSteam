@@ -51,6 +51,7 @@ import config
 import create_webapp
 import appimage_apps
 import flatpak_bundle_apps
+import flatpark_browse
 import flathub_browse
 import host_exec
 import maintenance
@@ -2231,7 +2232,9 @@ function selfsteamAppsLiveSearch(query) {
       selfsteamAppsReplaceCards({html: "", empty: true, has_more: false}, query);
       return;
     }
-    fetch("/apps/search?apps_search_q=" + encodeURIComponent(query))
+    var sentinel = document.getElementById("selfsteam-apps-sentinel");
+    var source = (sentinel && sentinel.getAttribute("data-source")) || "flathub";
+    fetch("/apps/search?apps_search_q=" + encodeURIComponent(query) + "&apps_source=" + encodeURIComponent(source))
       .then(function (r) { if (!r.ok) throw new Error("bad status"); return r.json(); })
       .then(function (result) { selfsteamAppsReplaceCards(result, query); })
       .catch(function () {});
@@ -2258,6 +2261,7 @@ function selfsteamAppsObserveScroll() {
     var moreUrl = searchQ
       ? "/apps/more?apps_search_q=" + encodeURIComponent(searchQ) + "&apps_page=" + encodeURIComponent(page)
       : "/apps/more?apps_category=" + encodeURIComponent(category) + "&apps_page=" + encodeURIComponent(page);
+    moreUrl += "&apps_source=" + encodeURIComponent(sentinel.getAttribute("data-source") || "flathub");
     fetch(moreUrl)
       .then(function (r) { if (!r.ok) throw new Error("bad status"); return r.json(); })
       .then(function (result) {
@@ -3912,20 +3916,29 @@ def _apps_state_from_params(params):
 
 
 def _curated_apps(source):
-    """The hand-picked list behind a non-Flathub source: AppImages, or
-    apps that ship a .flatpak bundle on GitHub."""
-    return flatpak_bundle_apps.APPS if source == "flatpak" else appimage_apps.APPS
+    """The hand-picked list behind a source: AppImages, or apps that
+    ship a .flatpak bundle on GitHub. Flathub and Flatpark have none."""
+    return {"flatpak": flatpak_bundle_apps.APPS, "appimage": appimage_apps.APPS}.get(source, {})
 
 
-def _appimage_apps_hits(source="appimage"):
-    """appimage_apps.APPS reshaped to look like a Flathub API hit
+def _apps_browser(source):
+    """The module whose catalog a browsable source reads: both offer
+    CATEGORIES, search_category and search_apps."""
+    return flatpark_browse if source == "flatpark" else flathub_browse
+
+
+def _appimage_apps_hits():
+    """The AppImages tab: both hand-picked lists (a .flatpak bundle comes
+    from its developer's GitHub releases too), each hit naming its own
+    source. appimage_apps.APPS reshaped to look like a Flathub API hit
     (app_id/name/summary/icon/homepage) -- so _apps_card_html and every
     caller downstream of it can treat both sources identically."""
     return [
         {
             "app_id": app_id, "name": entry["name"], "summary": entry["summary"],
-            "icon": entry.get("icon", ""), "homepage": entry.get("homepage", ""),
+            "icon": entry.get("icon", ""), "homepage": entry.get("homepage", ""), "source": source,
         }
+        for source in ("appimage", "flatpak")
         for app_id, entry in _curated_apps(source).items()
     ]
 
@@ -4000,6 +4013,8 @@ def _apps_source_install(source, app_id):
         appimage_apps.install(app_id)
     elif source == "flatpak":
         flatpak_bundle_apps.install(app_id)
+    elif source == "flatpark":
+        flatpark_browse.install(app_id)
     else:
         standalone_emulators.install_flathub_app_id(app_id)
 
@@ -4040,6 +4055,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
     # to look like a Flathub hit (app_id/name/summary/icon/homepage)
     # specifically so this one renderer covers both.
     app_id = hit.get("app_id", "")
+    source = hit.get("source") or source  # the AppImages tab mixes two
     name = hit.get("name", app_id)
     summary = hit.get("summary", "")
     icon = hit.get("icon", "")
@@ -4090,7 +4106,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
     # data-source tells /apps/uninstall which real uninstall function to
     # call (see selfsteamAppsUninstall).
     removable = already_installed and (
-        source != "flathub" or removable_ids is None or app_id in removable_ids
+        source not in ("flathub", "flatpark") or removable_ids is None or app_id in removable_ids
     )
     if removable:
         remove_btn = (
@@ -4111,7 +4127,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
     check_html = f'<span class="apps-card-shortcut-check" title="A Steam shortcut already exists for this app">{_CHECK_ICON_SVG}</span>' if has_shortcut else ""
     homepage_link = (
         f'<a class="apps-card-homepage" href="{html.escape(homepage)}" target="_blank" rel="noopener" '
-        f'title="Open its {"Flathub" if source == "flathub" else "project"} page" onclick="event.stopPropagation()">{_EXTERNAL_LINK_ICON_SVG}</a>'
+        f'title="Open its { {"flathub": "Flathub", "flatpark": "Flatpark"}.get(source, "project")} page" onclick="event.stopPropagation()">{_EXTERNAL_LINK_ICON_SVG}</a>'
     )
     return f"""
     <div class="apps-card" data-app-id="{html.escape(app_id)}">
@@ -4140,7 +4156,9 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # _apps_middle_column_html), same shape RA/Emulators' own middle
     # column already has -- browsing/installing lives here instead of
     # there.
-    category = state.get("apps_category") or "game"
+    apps_source = state.get("apps_source") or "flathub"
+    browser = _apps_browser(apps_source)
+    category = state.get("apps_category") or browser.CATEGORIES[0][0]
     page = int(state.get("apps_page") or 1)
     search_q = state.get("apps_search_q", "")
     # A plain <select onchange="location.href=this.value"> -- real
@@ -4156,7 +4174,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     category_options = "".join(
         f'<option value="{_apps_url("/new", state, apps_category=slug, apps_page=1, apps_search_q="")}"{" selected" if slug == category else ""}>'
         f'{html.escape(label)}</option>'
-        for slug, label in flathub_browse.CATEGORIES
+        for slug, label in browser.CATEGORIES
     )
     # source_toggle: AppImage is a small, hand-curated list
     # (appimage_apps.APPS), same spirit as the Emulators tab's own
@@ -4167,8 +4185,8 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # everything downstream of it), same reasoning as the Emulators
     # tab's own source toggle: Flathub app_ids and AppImage app_ids are
     # disjoint namespaces, so leaving one selected while viewing the
-    # other list would just be wrong, not merely stale.
-    apps_source = state.get("apps_source") or "flathub"
+    # other list would just be wrong, not merely stale. The category goes
+    # too: Flathub and Flatpark each have their own.
     # .source-label's own flexbox centering (align-items:center) gets
     # the pill-level alignment right regardless of what's inside, but
     # _info_tooltip_icon_html's own icon still carries a baked-in
@@ -4178,17 +4196,18 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # top:0.05rem here mostly cancels that back out, just short of
     # dead-neutral -- 0.2rem (an earlier value) overshot and read as
     # sitting too low instead. Confirmed live (2026-08-25).
-    apps_appimage_tooltip_text = "AppImages are downloaded directly from the developer's own GitHub releases."
+    apps_appimage_tooltip_text = "Curated AppImages and .flatpak files, downloaded directly from the developer's own GitHub releases."
     apps_appimage_tooltip = f'<span style="position:relative;top:0.05rem">{_info_tooltip_icon_html(apps_appimage_tooltip_text)}</span>'
-    apps_flatpak_tooltip = (
+    apps_flatpark_tooltip = (
         '<span style="position:relative;top:0.05rem">'
-        f'{_info_tooltip_icon_html("Apps not on Flathub that ship a .flatpak bundle on GitHub; they install and run like any flatpak.")}</span>'
+        f'{_info_tooltip_icon_html("Third-party Flatpak repo. Apps are downloaded from their developers and installed for your user only.")}</span>'
     )
 
     def _apps_source_toggle_link(value, text, extra=""):
-        active = "source-label active" if apps_source == value else "source-label"
+        shown = "appimage" if apps_source == "flatpak" else apps_source
+        active = "source-label active" if shown == value else "source-label"
         href = _apps_url(
-            "/new", state, apps_source=value, apps_app_id="", apps_app_name="",
+            "/new", state, apps_source=value, apps_category="", apps_page="", apps_app_id="", apps_app_name="",
             apps_preview="", apps_resolved="", apps_sgdb_q="", apps_match_index="",
         )
         space = " " if extra else ""
@@ -4197,8 +4216,8 @@ def _apps_tab_panel_html(state, hits, total_pages):
     source_toggle = f"""
     <div class="source-toggle" style="margin-bottom:0.6rem">
       {_apps_source_toggle_link("flathub", "Flathub")}
-      {_apps_source_toggle_link("appimage", "AppImage", apps_appimage_tooltip)}
-      {_apps_source_toggle_link("flatpak", "Flatpaks", apps_flatpak_tooltip)}
+      {_apps_source_toggle_link("flatpark", "Flatpark", apps_flatpark_tooltip)}
+      {_apps_source_toggle_link("appimage", "AppImages", apps_appimage_tooltip)}
     </div>"""
     # Search icon toggles #apps-search-box open/closed (selfsteamAppsToggleSearch,
     # PAGE_TAIL) -- typing live-searches (selfsteamAppsLiveSearch,
@@ -4212,13 +4231,14 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # Category dropdown/search box only mean anything for Flathub
     # browsing -- appimage_apps.APPS is a fixed, tiny, hand-picked list
     # with no categories or search of its own to offer.
+    browser_name = "Flatpark" if apps_source == "flatpark" else "Flathub"
     category_picker = "" if apps_source in ("appimage", "flatpak") else f"""
   <div class="field-group" style="display:flex;flex-direction:row;align-items:center;gap:0.5rem">
     <select id="apps-category-select" onchange="location.href=this.value" style="flex:1">{category_options}</select>
-    <button type="button" class="search-submit-btn" title="Search Flathub" onclick="selfsteamAppsToggleSearch()">{_SEARCH_ICON_SVG}</button>
+    <button type="button" class="search-submit-btn" title="Search {browser_name}" onclick="selfsteamAppsToggleSearch()">{_SEARCH_ICON_SVG}</button>
   </div>
   <div class="field-with-clear" id="apps-search-box" style="display:{'flex' if search_q else 'none'}">
-    <input type="text" id="apps-search-input" value="{html.escape(search_q)}" placeholder="Search Flathub"
+    <input type="text" id="apps-search-input" value="{html.escape(search_q)}" placeholder="Search {browser_name}"
            oninput="selfsteamAppsLiveSearch(this.value)">
     <a href="{search_clear_href}" class="field-clear-btn" title="Close">&#10005;</a>
   </div>"""
@@ -4230,10 +4250,9 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # subprocess per card -- see installed_flathub_app_ids' own
     # docstring. AppImage mode uses appimage_apps.installed() per entry
     # instead -- only ever 3 apps, not worth a matching batch helper.
-    if apps_source == "appimage":
+    if apps_source in ("appimage", "flatpak"):
         installed_ids = {app_id for app_id in appimage_apps.APPS if appimage_apps.installed(app_id)}
-    elif apps_source == "flatpak":
-        installed_ids = set(flatpak_bundle_apps.APPS) & standalone_emulators.installed_flathub_app_ids()
+        installed_ids |= set(flatpak_bundle_apps.APPS) & standalone_emulators.installed_flathub_app_ids()
     else:
         installed_ids = standalone_emulators.installed_flathub_app_ids()
     # Which of those this user can actually remove. Resolved once per
@@ -4241,7 +4260,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # AppImage is always ours to delete, so there installed and
     # removable are the same set.
     removable_ids = (
-        installed_ids if apps_source == "appimage"
+        installed_ids if apps_source in ("appimage", "flatpak")
         else standalone_emulators.user_installed_flathub_app_ids()
     )
     # Installed apps first -- sorted() is stable, so within "installed"
@@ -4297,7 +4316,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # reload while mid-search still scrolls the right way.
     sentinel = (
         f'<div class="apps-grid-sentinel" id="selfsteam-apps-sentinel" '
-        f'data-category="{html.escape(category)}" data-search-q="{html.escape(search_q)}" '
+        f'data-source="{html.escape(apps_source)}" data-category="{html.escape(category)}" data-search-q="{html.escape(search_q)}" '
         f'data-next-page="{page + 1}" data-has-more="{has_more}">'
         f'{"Loading more…" if has_more else ""}</div>'
     )
@@ -9070,14 +9089,15 @@ class Handler(BaseHTTPRequestHandler):
                 # A fixed, tiny, hand-picked list (appimage_apps.APPS) --
                 # no category/search/pagination concept applies, unlike
                 # Flathub's own real catalog below.
-                apps_hits, apps_total_pages = _appimage_apps_hits(apps_state.get("apps_source")), 1
+                apps_hits, apps_total_pages = _appimage_apps_hits(), 1
             else:
                 requested_page = int(apps_state.get("apps_page") or 1)
+                browser = _apps_browser(apps_state.get("apps_source"))
                 try:
                     if apps_state.get("apps_search_q"):
-                        fetch_page = lambda p: flathub_browse.search_apps(apps_state.get("apps_search_q"), p)
+                        fetch_page = lambda p: browser.search_apps(apps_state.get("apps_search_q"), p)
                     else:
-                        fetch_page = lambda p: flathub_browse.search_category(apps_state.get("apps_category"), p)
+                        fetch_page = lambda p: browser.search_category(apps_state.get("apps_category"), p)
                     if requested_page == 1:
                         apps_hits, apps_total_pages = _apps_hits_page1_with_installed(
                             fetch_page, standalone_emulators.installed_flathub_app_ids(),
@@ -9160,13 +9180,15 @@ class Handler(BaseHTTPRequestHandler):
             # from apps_category/apps_page (not the full tab state) is
             # all this needs.
             apps_category = (params.get("apps_category") or ["game"])[0]
+            apps_source = (params.get("apps_source") or ["flathub"])[0]
+            browser = _apps_browser(apps_source)
             apps_page = int((params.get("apps_page") or ["1"])[0])
             apps_search_q = (params.get("apps_search_q") or [""])[0]
             try:
                 if apps_search_q:
-                    apps_hits, apps_total_pages = flathub_browse.search_apps(apps_search_q, apps_page)
+                    apps_hits, apps_total_pages = browser.search_apps(apps_search_q, apps_page)
                 else:
-                    apps_hits, apps_total_pages = flathub_browse.search_category(apps_category, apps_page)
+                    apps_hits, apps_total_pages = browser.search_category(apps_category, apps_page)
             except RuntimeError:
                 apps_hits, apps_total_pages = [], apps_page
             installed_ids = standalone_emulators.installed_flathub_app_ids()
@@ -9178,7 +9200,7 @@ class Handler(BaseHTTPRequestHandler):
             state = {"apps_category": apps_category, "apps_page": str(apps_page), "apps_search_q": apps_search_q}
             cards_html = "".join(
                 _apps_card_html(hit, state, apps_category, apps_page, installed_ids,
-                                shortcut_app_ids=shortcut_app_ids,
+                                source=apps_source, shortcut_app_ids=shortcut_app_ids,
                                 removable_ids=standalone_emulators.user_installed_flathub_app_ids())
                 for hit in apps_hits
             )
@@ -9195,10 +9217,11 @@ class Handler(BaseHTTPRequestHandler):
             # real request per keystroke on a box someone's still
             # clearing out.
             apps_search_q = (params.get("apps_search_q") or [""])[0]
+            apps_source = (params.get("apps_source") or ["flathub"])[0]
             installed_ids = standalone_emulators.installed_flathub_app_ids()
             try:
                 apps_hits, apps_total_pages = _apps_hits_page1_with_installed(
-                    lambda p: flathub_browse.search_apps(apps_search_q, p), installed_ids,
+                    lambda p: _apps_browser(apps_source).search_apps(apps_search_q, p), installed_ids,
                 )
             except RuntimeError:
                 apps_hits, apps_total_pages = [], 1
@@ -9207,7 +9230,7 @@ class Handler(BaseHTTPRequestHandler):
             state = {"apps_category": (params.get("apps_category") or ["game"])[0], "apps_page": "1", "apps_search_q": apps_search_q}
             cards_html = "".join(
                 _apps_card_html(hit, state, state["apps_category"], 1, installed_ids,
-                                shortcut_app_ids=shortcut_app_ids,
+                                source=apps_source, shortcut_app_ids=shortcut_app_ids,
                                 removable_ids=standalone_emulators.user_installed_flathub_app_ids())
                 for hit in apps_hits
             )
@@ -10238,6 +10261,8 @@ class Handler(BaseHTTPRequestHandler):
             if not _apps_source_installed(apps_source, apps_app_id):
                 _apps_source_install(apps_source, apps_app_id)
             launch_args = _apps_source_launch_args(apps_source, apps_app_id)
+            if apps_source in ("flathub", "flatpark"):
+                flatpark_browse.remember(apps_app_id, apps_source == "flatpark")
             apps_preflight = bool(params.get("apps_preflight")) and _apps_preflight_supported(apps_app_id)
             steam_input_enabled = None
             if apps_preflight:

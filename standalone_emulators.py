@@ -4049,7 +4049,7 @@ def _download_and_unpack_tarball(dl_req, dest_dir):
 _INSTALL_TIMEOUT_SECONDS = 300
 
 
-def install_flathub_app_id(app_id):
+def install_flathub_app_id(app_id, remote="flathub", remote_url=None):
     """The actual retry-loop `flatpak install` -- factored out of
     install() below so a generic Flathub app (not one of the curated
     EMULATORS entries -- see the Apps tab's flathub_browse.py) can
@@ -4066,7 +4066,12 @@ def install_flathub_app_id(app_id):
     stuck with no error, no retry, nothing -- the retry loop below
     never even got a chance to run a second attempt."""
     flatpak = host_exec.which("flatpak")
-    _ensure_flathub_remote(flatpak)
+    _ensure_flathub_remote(flatpak)  # runtimes come from Flathub, whatever the app's own remote
+    if remote_url:
+        subprocess.run(
+            host_exec.wrap([flatpak, "remote-add", "--if-not-exists", "--user", remote, remote_url]),
+            check=True,
+        )
 
     last_result = None
     last_error = None
@@ -4079,7 +4084,7 @@ def install_flathub_app_id(app_id):
             # was getting lost behind a useless bare "returned non-zero
             # exit status 1".
             last_result = subprocess.run(
-                host_exec.wrap([flatpak, "install", "--user", "-y", "flathub", app_id]),
+                host_exec.wrap([flatpak, "install", "--user", "-y", remote, app_id]),
                 capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_SECONDS,
             )
             last_error = None
