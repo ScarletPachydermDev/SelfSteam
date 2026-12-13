@@ -8464,8 +8464,11 @@ def _start_recomp_job(app, picked, name, art_urls):
         _recomp_jobs[app_id] = {"running": True, "done": False, "error": None, "step": "Starting", "lines": [], "cancel": False}
 
     def run():
+        nonlocal app
         try:
             dest = recomps.install(app, step=lambda m: _recomp_job_update(app_id, step=m))
+            # Now that the release is here: its own setup file.
+            app = recomps.find(app_id)
             items = {i.get("id", "game"): i for i in recomps.shown_inputs(app)}
             kept = {}
             for iid, path in picked.items():

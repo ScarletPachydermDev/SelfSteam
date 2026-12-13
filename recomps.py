@@ -166,7 +166,73 @@ def scores():
 
 
 def find(app_id):
-    return next((a for a in catalog() if a.get("id") == app_id), None)
+    app = next((a for a in catalog() if a.get("id") == app_id), None)
+    return with_own_launcher(app) if app else None
+
+
+# What a Linux release's own recomplauncher.json says over the catalog's.
+_OWN_LAUNCHER_KEYS = ("prepare", "start", "config", "settings")
+_OWN_LAUNCHER_CACHE = ".selfsteam-launcher.json"
+
+
+def _own_launcher(dest, tag):
+    """The recomplauncher.json a release ships, beside its files or
+    inside its AppImage (taken out once per release), or None."""
+    try:
+        with open(os.path.join(dest, "recomplauncher.json"), encoding="utf-8-sig") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    cache = os.path.join(dest, _OWN_LAUNCHER_CACHE)
+    try:
+        with open(cache) as f:
+            cached = json.load(f)
+        if cached.get("tag") == tag:
+            return cached.get("launcher")
+    except (OSError, ValueError):
+        pass
+    launcher = None
+    for name in sorted(os.listdir(dest)):
+        if not name.lower().endswith(".appimage"):
+            continue
+        work = tempfile.mkdtemp(prefix=".launcher-", dir=dest)
+        try:
+            # On the host, like every other run of a recomp's files.
+            subprocess.run(host_exec.wrap(["env", "-C", work, os.path.join(dest, name),
+                                           "--appimage-extract", "recomplauncher.json"]),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+            with open(os.path.join(work, "squashfs-root", "recomplauncher.json"), encoding="utf-8-sig") as f:
+                launcher = json.load(f)
+            break
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    with open(cache, "w") as f:
+        json.dump({"tag": tag, "launcher": launcher}, f)
+    return launcher
+
+
+def with_own_launcher(app):
+    """The catalog holds one setup file per recomp, often the Windows
+    release's, naming .exe programs its Linux release doesn't have. Once
+    a Linux release is installed, the setup step, start and settings come
+    from the file it ships. The inputs stay the catalog's: they are what
+    the page asked for."""
+    if platform(app) != "linux" or not isinstance(app.get("launcher"), dict):
+        return app
+    tag = installed_tag(app)
+    if not tag:
+        return app
+    try:
+        own = _own_launcher(install_dir(app), tag)
+    except OSError:
+        own = None
+    if not isinstance(own, dict) or not (own.get("start") or {}).get("program"):
+        return app
+    launcher = {k: v for k, v in app["launcher"].items() if k not in _OWN_LAUNCHER_KEYS}
+    launcher.update({k: own[k] for k in _OWN_LAUNCHER_KEYS if own.get(k)})
+    return {**app, "launcher": launcher}
 
 
 def _is_easy_setup(app):
@@ -1291,7 +1357,14 @@ def _program(app, dest, programs, values):
     if not want_exe and os.path.isfile(apprun) and any(str(c).lower().endswith(".appimage") for c in programs):
         os.chmod(apprun, os.stat(apprun).st_mode | 0o111)
         return apprun
-    raise RuntimeError(f"{app.get('name')}: none of {programs} found in the release")
+    # An AppImage named for another version than the one released.
+    if not want_exe and any(str(c).lower().endswith(".appimage") for c in programs):
+        images = [n for n in os.listdir(dest) if n.lower().endswith(".appimage")]
+        if len(images) == 1:
+            return os.path.join(dest, images[0])
+    if not want_exe and all(str(c).lower().endswith((".exe", ".cmd", ".bat")) for c in programs):
+        raise RuntimeError(f"{app.get('name')}: developer's setup file only covers Windows, not its Linux release")
+    raise RuntimeError(f"{app.get('name')}: none of {', '.join(programs)} found in the release")
 
 
 def _args(raw_args, values):
