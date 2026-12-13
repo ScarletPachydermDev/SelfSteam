@@ -27,6 +27,8 @@ import shutil
 import urllib.error
 import urllib.request
 
+_RL_ART = "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/src-tauri/"
+
 APPS = {
     "com.anthonycaccese.240MP": {
         "name": "240-MP",
@@ -93,6 +95,15 @@ APPS = {
         # pre-release, so those count here.
         "allow_prerelease": True,
         "binary_asset_re": re.compile(r"^RecompLauncher_.*_amd64\.AppImage$"),
+        # The project ships its own Steam library artwork; offered ahead of
+        # SteamGridDB's (see selfsteam_server's apps artwork lookup).
+        "steam_artwork": {
+            "grid_vertical": _RL_ART + "steam-art/poster.jpg",
+            "grid_horizontal": _RL_ART + "steam-art/header.jpg",
+            "hero": _RL_ART + "steam-art/hero.jpg",
+            "logo": _RL_ART + "steam-art/logo.png",
+            "icon": _RL_ART + "icons/icon.png",
+        },
     },
     "io.github.xjaus.xjaus": {
         "name": "XJAUS",
