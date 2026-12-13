@@ -386,6 +386,32 @@ def _game_root(dest, item):
 SWITCH_KEYS_ID = "selfsteam-keys"
 
 
+_UPDATE_NEEDED = re.compile(r"needed with|required with|not needed when", re.I)
+
+
+def _needed_updates(items):
+    """An update marked optional only because the game can also be picked
+    as an extracted folder that has it ("Needed with a .xci or .nsp
+    game"): the game is asked for as a file, and the update required."""
+    game = next((i for i in items if i.get("role", "game") == "game"), None)
+    if not game:
+        return items
+    exts, takes_file, takes_folder = input_kinds(game)
+    if not (takes_file and takes_folder and exts and set(exts) <= {".nsp", ".xci", ".nsz", ".xcz"}):
+        return items
+    if not any(i.get("role") == "update" and i.get("optional") and _UPDATE_NEEDED.search(i.get("label") or "") for i in items):
+        return items
+    out = []
+    for i in items:
+        if i is game:
+            i = {**i, "formats": [f for f in i["formats"] if f.get("type") != "folder"],
+                 "label": re.sub(r",? or (a|the) folder\b.*$", "", i.get("label") or "", flags=re.S)}
+        elif i.get("role") == "update" and _UPDATE_NEEDED.search(i.get("label") or ""):
+            i = {**i, "optional": False}
+        out.append(i)
+    return out
+
+
 def _switch_inputs(app, items):
     """A Switch recomp that asks for the game's files already unpacked
     (a folder with exefs and romfs) is given the player's own NSP or XCI
@@ -394,6 +420,12 @@ def _switch_inputs(app, items):
     filled in with the keys Ryubing or Eden already have."""
     if app.get("origin") != "switch":
         return items
+    # RecompLauncher keeps one prod.keys for every recomp; the setup file
+    # only names it. Here it is an ordinary keys input.
+    items = [{**{k: v for k, v in i.items() if k != "shared"}, "role": "key",
+              "formats": [{"type": "file", "extensions": ["keys"]}]}
+             if i.get("shared") == "switch.prod-keys" else i for i in items]
+    items = _needed_updates(items)
     out, unpacked = [], []
     has_update = any(i.get("role") == "update" for i in items)
     for item in items:
@@ -1393,6 +1425,12 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
         on_line("Already set up, skipping setup")
         _switch_fonts(app, dest, on_line)
         return
+    # Some say how much room they take ("about 30 GB"): better known now
+    # than when the drive fills up an hour in.
+    size = re.search(r"(\d+(?:\.\d+)?) ?GB", step.get("label") or "")
+    free = shutil.disk_usage(dest).free / 1e9
+    if size and free < float(size.group(1)):
+        raise RuntimeError(f"Setup needs about {size.group(1)} GB of free space, {free:.0f} GB left")
     program = _program(app, dest, step["program"], values)
     windows = platform(app) == "windows"
     # A Windows setup tool runs through Proton and sees paths as Z:\...
