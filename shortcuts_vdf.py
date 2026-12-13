@@ -139,7 +139,9 @@ def add_shortcut(vdf_path, *, appname, exe, start_dir, icon, launch_options, tag
     for k in stale_keys:
         del shortcuts[k]
 
-    key = stale_keys[0] if stale_keys else str(len(shortcuts))
+    # Not the number of entries: after a removal that number can be one
+    # still in use, and the new shortcut replaced whatever had it.
+    key = stale_keys[0] if stale_keys else str(max((int(k) for k in shortcuts if k.isdigit()), default=-1) + 1)
     shortcuts[key] = entry
 
     save(vdf_path, root)
