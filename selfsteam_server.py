@@ -55,6 +55,7 @@ import flathub_browse
 import host_exec
 import maintenance
 import pending_queue
+import recomp_match
 import recomps
 import recomp_settings
 import multipart_upload
@@ -892,6 +893,8 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
    overflow-y:auto), and a short list made browsing a real ROMs folder
    feel cramped. */
 .picker-list { flex: 0 0 auto; max-height: 280px; overflow-y: auto; }
+.recomp-hint { margin-top: 0.4rem; font-size: 0.85rem; color: var(--text-dim); }
+.recomp-hint a { color: var(--accent); font-weight: 600; }
 .selected-file-name {
   color: var(--success-text); font-weight: 600; font-size: 0.85rem; flex: 1; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -3241,9 +3244,12 @@ def _ra_picker_section(prefix, label, state, already_installed=None):
     <div id="{dom_prefix}-upload-panel" style="display:{upload_display};margin-top:0.6rem">{upload_panel}</div>
     <div id="{dom_prefix}-local-panel" style="display:{local_display}">{local_panel}</div>"""
 
+    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.ra_consoles(state.get("ra_console", "")))
+                   if prefix == "rom" and selected_file else "")
     return f"""
   <div class="field-group">
     {label_row}
+    {recomp_hint}
     {picker_ui}
   </div>"""
 
@@ -4529,6 +4535,19 @@ def _em_list_rows(abs_path, rel_path, state, path_key, file_key):
     return "".join(rows)
 
 
+def _recomp_hint_html(romfile, consoles):
+    """"Recomp available: ..." under a picked ROM, each name opening the
+    recomp's own page with this copy already picked."""
+    links = []
+    for m in recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles):
+        app = m["app"]
+        href = _rd_url({"rd_console": app.get("origin") or "other", "rd_game": app["id"]},
+                       {m["input"]: m["path"]} if m["input"] else None)
+        note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
+        links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
+    return f'<div class="recomp-hint">Recomp available: {", ".join(links)}</div>' if links else ""
+
+
 def _em_romfile_display_name(emulator, romfile_rel):
     """The filename to show/guess-a-search-term-from for a ROM pick --
     almost always just its own basename, except for two real content-
@@ -4707,9 +4726,12 @@ def _em_picker_section(prefix, label, state, already_installed=None, info_toolti
     <div id="{dom_prefix}-upload-panel" style="display:{upload_display};margin-top:0.6rem">{upload_panel}</div>
     <div id="{dom_prefix}-local-panel" style="display:{local_display}">{local_panel}</div>"""
 
+    recomp_hint = (_recomp_hint_html(selected_file, recomp_match.em_consoles(state.get("em_emulator", "")))
+                   if prefix == "rom" and selected_file else "")
     return f"""
   <div class="field-group">
     {label_row}
+    {recomp_hint}
     {picker_ui}
   </div>"""
 

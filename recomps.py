@@ -867,6 +867,7 @@ def check_input(app, item, path, picked=None):
         except (OSError, ValueError) as e:
             return False, str(e)
         return True, ""
+    if item.get("switch_keys"):
         if os.path.isdir(path):
             return False, "Expects the keys file, not a folder"
         with open(path, errors="replace") as f:
