@@ -4545,8 +4545,7 @@ def _em_list_rows(abs_path, rel_path, state, path_key, file_key):
 def _recomp_hint_html(romfile, consoles, names=()):
     """"Recomp available: ..." under a picked ROM, each name opening the
     recomp's own page with this copy already picked. With none SelfSteam
-    can create, one link to RecompLauncher instead: any recomp's page
-    there lists every version of the same game."""
+    can create, one link to the game's RecompLauncher page instead."""
     found = recomp_match.find(_ra_safe_join(romfile) if romfile else None, consoles, [n for n in names if n])
     if not found:
         return ""
@@ -4560,7 +4559,7 @@ def _recomp_hint_html(romfile, consoles, names=()):
             links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
         text = f'Recomp available: {", ".join(links)}'
     else:
-        url = "https://recomplauncher.com/game/" + urllib.parse.quote(found[0]["app"]["id"])
+        url = recomp_match.launcher_url(found[0]["app"])
         why = "no Easy Setup" if found[0]["kind"] == "manual" else "SS can't set it up yet"
         text = (f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener">'
                 f"Recomp at RecompLauncher but {why} &#8599;</a>")

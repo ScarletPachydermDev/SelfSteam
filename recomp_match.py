@@ -9,6 +9,7 @@ this copy suits it is only said when the recomp lists what it needs."""
 import os
 import re
 import unicodedata
+import urllib.parse
 import zipfile
 import zlib
 
@@ -185,6 +186,15 @@ def _kind(app):
     if not recomps._is_easy_setup(app):
         return "manual"
     return "unsupported" if recomps.unsupported_reason(app) else "ready"
+
+
+def launcher_url(app):
+    """RecompLauncher's page for the game, which lists all its recomps;
+    it only has one for two or more, else the recomp's own page."""
+    title = app.get("title")
+    if title and sum(a.get("title") == title for a in recomps.catalog()) > 1:
+        return "https://recomplauncher.com/games/" + urllib.parse.quote(title)
+    return "https://recomplauncher.com/game/" + urllib.parse.quote(app["id"])
 
 
 _found = {}
