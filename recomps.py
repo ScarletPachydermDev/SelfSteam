@@ -620,6 +620,10 @@ def ready_games(app, picked):
 def shown_inputs(app):
     """The inputs the page asks for, required ones first."""
     items = [i for i in inputs(app) if not i.get("shared") and i.get("role", "game") in _INPUT_ROLES]
+    # A lone update is just "Update": which one is on the card below it.
+    updates = [i for i in items if i.get("role") == "update"]
+    if len(updates) == 1:
+        items = [{**i, "title": i.get("title") or "Update"} if i is updates[0] else i for i in items]
     # Keys first, as in the Emulators tab; then required, then optional.
     return sorted(items, key=lambda i: (not i.get("switch_keys"), bool(i.get("optional"))))
 
