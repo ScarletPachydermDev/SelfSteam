@@ -116,7 +116,7 @@ def queued_launch_options(appid):
     return None
 
 
-def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_files=False, extra_files=None):
+def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_files=False, extra_files=None, uninstall=None):
     # Removals are batchable the same way additions are -- someone
     # cleaning up several old shortcuts shouldn't need a separate Steam
     # restart per deletion any more than someone adding several new
@@ -143,6 +143,8 @@ def add_removal(appid, name, romfile=None, shadps4_base_title_id=None, recomp_fi
             "shadps4_base_title_id": shadps4_base_title_id,
             "recomp_files": recomp_files,
             "extra_files": list(extra_files or []),
+            # [source, app_id]: an Apps-tab app to uninstall as well.
+            "uninstall": list(uninstall) if uninstall else None,
             "queued_at": time.time(),
         })
         _save(items)

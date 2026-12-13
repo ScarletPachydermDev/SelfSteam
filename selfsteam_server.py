@@ -6864,6 +6864,34 @@ def _remove_recomp_files(appid):
             shutil.rmtree(folder, ignore_errors=True)
 
 
+def _apps_source_uninstall(source, app_id):
+    if source == "appimage":
+        appimage_apps.uninstall(app_id)
+    else:
+        standalone_emulators.uninstall_flathub_app_id(app_id)
+
+
+def _app_launched_by(text, source, app_id):
+    """Whether a shortcut's launch command runs this app."""
+    wanted = appimage_apps.binary_path(app_id) if source == "appimage" else app_id
+    return re.search(rf"(?<![\w.-]){re.escape(wanted)}(?![\w.-])", text or "") is not None
+
+
+def _app_of_shortcut(shortcut):
+    """(source, app_id, removable, others) for an Apps-tab shortcut whose
+    app is still installed, else None. removable is False for a
+    system-wide one, others counts the other shortcuts running it."""
+    app_id = (shortcut or {}).get("apps_app_id")
+    source = (shortcut or {}).get("apps_source") or "flathub"
+    if not app_id or app_id == _SELFSTEAM_APP_ID or not _apps_source_installed(source, app_id):
+        return None
+    removable = source == "appimage" or standalone_emulators.flathub_app_id_scope(app_id) == "user"
+    others = sum(1 for s in create_webapp.list_gridge_shortcuts()
+                 if str(s.get("appid")) != str(shortcut.get("appid"))
+                 and _app_launched_by(s.get("launch_options"), source, app_id))
+    return source, app_id, removable, others
+
+
 def _run_commit_in_background(items, label):
     def apply():
         for item in items:
@@ -6871,6 +6899,13 @@ def _run_commit_in_background(items, label):
                 if item.get("recomp_files"):
                     _remove_recomp_files(item["appid"])
                 create_webapp.remove_gridge_shortcut(item["appid"])
+                # Unless the same app was added again in this same batch.
+                if item.get("uninstall") and not any(
+                        _app_launched_by(" ".join(i.get("launch_args") or []), *item["uninstall"]) for i in items):
+                    try:
+                        _apps_source_uninstall(*item["uninstall"])
+                    except (RuntimeError, OSError) as e:  # already gone, say: the shortcut still goes
+                        print(f"Uninstall failed: {e}")
                 romfile = item.get("romfile")
                 if romfile and os.path.isfile(romfile):
                     os.remove(romfile)
@@ -7191,6 +7226,12 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
             f'&romfile={urllib.parse.quote(romfile)}" '
             f'class="poster-icon-btn" title="Remove shortcut">{_TRASH_ICON_SVG}</a>'
         )
+    elif shortcut.get("apps_app_id") and shortcut["apps_app_id"] != _SELFSTEAM_APP_ID:
+        # An app: the same page asks whether the app itself goes too.
+        remove_control = (
+            f'<a href="/shortcuts/remove-confirm?appid={urllib.parse.quote(str(appid))}&name={urllib.parse.quote(name)}" '
+            f'class="poster-icon-btn" title="Remove shortcut">{_TRASH_ICON_SVG}</a>'
+        )
     else:
         remove_control = f"""
     <form action="/shortcuts/remove" method="post" style="margin:0">
@@ -7225,6 +7266,32 @@ def render_remove_confirm(appid, name, romfile):
     # file the user never asked SelfSteam to own.
     appid_html = html.escape(str(appid))
     name_html = html.escape(name)
+    if not romfile:
+        shortcut = next((s for s in create_webapp.list_gridge_shortcuts() if str(s["appid"]) == str(appid)), None)
+        app = _app_of_shortcut(shortcut)
+        note, uninstall = "", ""
+        if app:
+            _source, _app_id, removable, others = app
+            if removable:
+                uninstall = ('<button type="submit" name="uninstall_app" value="1" class="btn" style="background:#c00;color:#fff">'
+                             'Remove shortcut and uninstall app</button>')
+                if others:
+                    note = f"{others} other shortcut{'s' if others > 1 else ''} also use{'' if others > 1 else 's'} this app."
+            else:
+                note = "App is installed system-wide, so SS can only remove its shortcut."
+        note = f'<p style="color:var(--text-dim)">{note}</p>' if note else ""
+        return render(f"""
+<div class="card" style="width:100%;max-width:420px;margin:2rem auto">
+  <h2>Remove {name_html}</h2>
+  {note}
+  <form action="/shortcuts/remove" method="post" style="display:flex;flex-direction:column;gap:0.6rem">
+    <input type="hidden" name="appid" value="{appid_html}">
+    <input type="hidden" name="name" value="{name_html}">
+    <button type="submit" class="btn">Remove shortcut only</button>
+    {uninstall}
+  </form>
+</div>
+""", page_title=_hostname())
     romfile_html = html.escape(romfile)
     what = "game files" if "/selfsteam/recomps/" in romfile else "ROM file"
     return render(f"""
@@ -9486,10 +9553,7 @@ class Handler(BaseHTTPRequestHandler):
             apps_app_id = (params.get("apps_app_id") or [""])[0]
             apps_source = (params.get("apps_source") or [""])[0] or "flathub"
             try:
-                if apps_source == "appimage":
-                    appimage_apps.uninstall(apps_app_id)
-                else:
-                    standalone_emulators.uninstall_flathub_app_id(apps_app_id)
+                _apps_source_uninstall(apps_source, apps_app_id)
                 # If an Apps-tab shortcut for this exact app already
                 # exists, queue its removal too, same pending_queue.
                 # add_removal mechanism the gallery's own remove flow
@@ -9559,8 +9623,10 @@ class Handler(BaseHTTPRequestHandler):
                             shadps4_base_title_id = standalone_emulators.shadps4_base_title_id(em_romfile)
                         except Exception:  # noqa: BLE001 -- can't resolve a title ID just means nothing to reset later
                             shadps4_base_title_id = None
+                # Looked up from the shortcut itself, like romfile above.
+                app = _app_of_shortcut(match) if params.get("uninstall_app") else None
                 pending_queue.add_removal(
-                    appid, name, romfile=romfile, shadps4_base_title_id=shadps4_base_title_id,
+                    appid, name, uninstall=app[:2] if app and app[2] else None, romfile=romfile, shadps4_base_title_id=shadps4_base_title_id,
                     recomp_files=recomp_files, extra_files=extra_files,
                 )
             self._redirect("/")
