@@ -529,16 +529,22 @@ input[type=text]:focus, select:focus { border-color: var(--accent); }
    :placeholder-shown is false the moment there's a value, whether that
    value came from typing or from the server's own auto-fill. */
 .field-with-clear:has(input:not(:placeholder-shown)) .name-field-icon { display: none; }
-.hint-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.95rem; color: var(--text-dim); margin: 0; }
-.hint-row.warning { color: #c25b1f; }
-.hint-list { display: block; padding-left: 1.2rem; }
+/* Information cards: blue, or orange for a warning. The recomp page's
+   requirement cards (.rd-hint) look the same. */
+.hint-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.95rem; margin: 0; box-sizing: border-box;
+  background: #e8f1fd; border: 1px solid #b6d2f7; border-left: 4px solid #1e88e5; border-radius: 8px;
+  padding: 0.6rem 0.8rem; color: #33475b; }
+.hint-row.warning { background: #fff3e6; border-color: #f3cda6; border-left-color: #e07b2a; color: #6b3d16; }
+.hint-row > span:not(.info-icon) { min-width: 0; overflow-wrap: anywhere; }
+.hint-list { margin: 0; padding-left: 1.1rem; }
 .hint-list li + li { margin-top: 0.3rem; }
 .info-icon {
-  flex: 0 0 auto; width: 1.15rem; height: 1.15rem; border-radius: 50%; margin-top: 0.05rem;
-  background: var(--text-dim); color: #fff; font-size: 0.7rem; font-weight: 700; font-style: italic;
+  flex: 0 0 auto; border-radius: 50%; margin-top: 1px;
+  flex-basis: 20px; width: 20px; height: 20px; box-sizing: border-box; border: 2px solid currentColor; color: #1e88e5;
+  font: italic 700 0.75rem/1 Georgia, serif;
   display: flex; align-items: center; justify-content: center;
 }
-.hint-row.warning .info-icon { background: #c25b1f; font-style: normal; }
+.hint-row.warning .info-icon { color: #e07b2a; font-style: normal; }
 button, .btn {
   width: 100%; padding: 0.85rem 1.4rem; font-size: 0.9rem; margin-top: 0; font-family: inherit;
   border: none; border-radius: 10px; background: var(--accent); color: var(--accent-text);
@@ -893,8 +899,8 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
    overflow-y:auto), and a short list made browsing a real ROMs folder
    feel cramped. */
 .picker-list { flex: 0 0 auto; max-height: 280px; overflow-y: auto; }
-.recomp-hint { margin-top: 0.4rem; font-size: 0.85rem; color: var(--text-dim); }
-.recomp-hint a { color: var(--accent); font-weight: 600; }
+.recomp-hint { margin-top: 0.5rem; }
+.recomp-hint a { color: #1565c0; font-weight: 600; }
 .selected-file-name {
   color: var(--success-text); font-weight: 600; font-size: 0.85rem; flex: 1; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -4555,7 +4561,10 @@ def _recomp_hint_html(romfile, consoles, names=()):
                        {m["input"]: m["path"]} if m["input"] else None)
         note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
         links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
-    return f'<div class="recomp-hint">{lead}: {", ".join(links)}</div>' if links else ""
+    if not links:
+        return ""
+    return (f'<div class="hint-row recomp-hint"><span class="info-icon">i</span>'
+            f'<span>{lead}: {", ".join(links)}</span></div>')
 
 
 def _em_romfile_display_name(emulator, romfile_rel):
@@ -5468,10 +5477,12 @@ def _emulators_tab_panel_html(state, chosen=None):
         )
     wheelwizard_notice = ""
     if notice_rows:
-        items = "".join(f"<li>{r}</li>" for r in notice_rows)
+        # One tip reads as a sentence, several as a list.
+        items = (f"<span>{notice_rows[0]}</span>" if len(notice_rows) == 1 else
+                 f'<ul class="hint-list">{"".join(f"<li>{r}</li>" for r in notice_rows)}</ul>')
         wheelwizard_notice = f"""
   <div class="field-group">
-    <ul class="hint-row hint-list">{items}</ul>
+    <div class="hint-row"><span class="info-icon">i</span>{items}</div>
   </div>"""
 
     preflight_block = ""
