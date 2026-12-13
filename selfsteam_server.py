@@ -1013,6 +1013,12 @@ input[type=file]::file-selector-button {
 .add-card-row-4 { display: grid; grid-template-columns: repeat(5, minmax(0, 340px)); justify-content: center; gap: 14px; padding: 0 16px; }
 .add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; min-width: 0; }
 .add-card-colour:hover { outline-color: var(--c); outline-offset: 3px; }
+.add-card-colour { position: relative; }
+.add-card-info { position: absolute; top: 8px; right: 8px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; color: #fff;
+  font: italic 700 13px/16px Georgia, serif; text-align: center; box-sizing: border-box; cursor: help; z-index: 2; }
+.add-card-info-text { display: none; position: absolute; top: 26px; right: 0; width: 240px; padding: 0.6rem 0.75rem; border-radius: 10px;
+  background: #1f2430; color: #fff; font: 400 0.85rem/1.35 system-ui, sans-serif; text-align: left; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
+.add-card-info:hover .add-card-info-text, .add-card-info:focus .add-card-info-text, .add-card-info.open .add-card-info-text { display: block; }
 .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
 @media (max-width: 1700px) {
   .add-card-row-4 .add-card-colour { gap: 0.8rem; padding: 10px 0.8rem 10px 10px; }
@@ -8577,22 +8583,27 @@ def render_gallery(design="a"):
     return render(f"""
 <div class="add-card-row add-card-row-4">
   <a class="add-card add-card-colour" href="/new#tab-url" style="--c:{_KIND_COLOURS['url']}">
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add streaming sites or webapps to game mode, additional setup for controller use could be needed.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add URL</span>
   </a>
   <a class="add-card add-card-colour" href="/new#tab-apps" style="--c:{_KIND_COLOURS['apps']}">
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add apps from Flathub, flatpark or curated AppImages. Most are not game mode and controller friendly.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add app</span>
   </a>
   <a class="add-card add-card-colour" href="/new#tab-retroarch" style="--c:{_KIND_COLOURS['retroarch']}">
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to run with RetroArch cores.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add RetroArch game</span>
   </a>
   <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:{_KIND_COLOURS['emulators']}">
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to run with Flathub emulators or AppImage, SelfSteam tries to make game mode and controller friendly as possible.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add emulator game</span>
   </a>
   <a class="add-card add-card-colour" href="/recomps" style="--c:#7e57c2">
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to be decompiled/recompiled from RecompLauncher projects, only Easy Setups are listed which is around 1/5 of whole RecompLauncher catalogue. Experimental, not all games have been tested.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add recomp/<wbr>decomp</span>
   </a>
