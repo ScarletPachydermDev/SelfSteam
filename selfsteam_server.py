@@ -8009,7 +8009,7 @@ def render_rnd(params):
   border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
-.rd-rl-head { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.8rem; color: #0b1220; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+.rd-rl-head { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.25rem; color: #0b1220; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
 .rd-easy { display: inline-flex; align-items: center; gap: 0.3rem; background: #2ee6d6; color: #0b1220; border-radius: 7px; padding: 0.2rem 0.55rem; font-size: 0.85rem; font-weight: 700; }
 .rd-rl-logo { height: 1.05rem; width: auto; transform: translateY(0.243rem); } /* its baseline is 23% up from its bottom */
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
