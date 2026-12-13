@@ -170,6 +170,13 @@ def find(app_id):
     return with_own_launcher(app) if app else None
 
 
+# Things worth knowing in game that the recomp's own page doesn't say,
+# found by playing: shown as a card above the shortcut's name.
+GAME_TIPS = {
+    "racing-8-dx-recomp": "In game you can click both sticks (L3 + R3) to open recomp's menu.",
+}
+
+
 # What a Linux release's own recomplauncher.json says over the catalog's.
 _OWN_LAUNCHER_KEYS = ("prepare", "start", "config", "settings")
 _OWN_LAUNCHER_CACHE = ".selfsteam-launcher.json"

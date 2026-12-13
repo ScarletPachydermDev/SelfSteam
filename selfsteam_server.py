@@ -7853,7 +7853,10 @@ def _rd_left_html(state, games, reports, app, picked):
             ready = ready and bool(ready_ids)
         # The shortcut is named after the game, not the project.
         name = state.get("rd_edit_name") or _rd_shortcut_name(app)
+        tip = recomps.GAME_TIPS.get(app["id"])
+        tip = f'<div class="hint-row"><span class="info-icon">i</span><span>{html.escape(tip)}</span></div>' if tip else ""
         parts.append(f"""<div class="selfsteam-spacer"></div>
+  {tip}
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
     <div class="field-with-clear">
