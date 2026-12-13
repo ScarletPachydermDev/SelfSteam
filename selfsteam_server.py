@@ -56,6 +56,7 @@ import flathub_browse
 import host_exec
 import maintenance
 import pending_queue
+import recomp_manual
 import recomp_match
 import recomps
 import recomp_settings
@@ -817,6 +818,7 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
   padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: 8px;
   background: #fff; cursor: pointer; font: inherit; text-align: left; color: inherit;
 }
+.console-picker-trigger:disabled { background: #f0f0f0; color: var(--text-dim); cursor: not-allowed; opacity: 0.7; }
 .console-picker-trigger .apps-card-icon { width: 40px; height: 40px; flex: 0 0 auto; }
 /* flex:1, matching .console-picker-name's own -- without it, the
    placeholder-only case (nothing picked yet) has no flexible element
@@ -1263,7 +1265,6 @@ PAGE_TAIL = """</main>
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
       + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
-      + " .rd-easy { background: #2ee6d6 !important; color: #0b1220 !important; }"
   }); btn.innerHTML = SUN_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
@@ -4577,6 +4578,14 @@ def _recomp_hint_html(romfile, consoles, names=()):
             note = f' ({html.escape(m["problem"])})' if m["problem"] else ""
             links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>{note}')
         text = f'Recomp available: {", ".join(links)}'
+    elif any(recomp_manual.is_manual(m["app"]) for m in found):
+        links = []
+        for m in found:
+            app = m["app"]
+            if recomp_manual.is_manual(app):
+                href = _rd_url({"rd_kind": "manual", "rd_console": app.get("origin") or "other", "rd_game": app["id"]})
+                links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>')
+        text = f'Recomp available (Manual Setup): {", ".join(links)}'
     else:
         url = recomp_match.launcher_url(found[0]["app"])
         why = "no Easy Setup" if found[0]["kind"] == "manual" else "SS can't set it up yet"
@@ -6857,6 +6866,7 @@ def _remove_recomp_files(appid):
     if any(str(s.get("appid")) != str(appid) and f"/selfsteam/recomps/{rid}/" in (s.get("exe") or "")
            for s in shortcuts):
         return  # another shortcut still runs it
+    recomp_manual.uninstall(recomps.install_dir({"id": rid}))
     for folder in (os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", rid),
                    os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", ".unpacked", rid),
                    os.path.join(_RA_UPLOAD_DIR, "recomps", rid)):
@@ -7431,7 +7441,7 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
+_RD_KEYS = ["rd_kind", "rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
             "rd_tab", "rd_edit_appid", "rd_edit_name"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
@@ -7492,12 +7502,12 @@ def _rd_picked(app, params):
     return picked
 
 
-def _rd_dropdown(dom_id, trigger_inner, rows_html):
+def _rd_dropdown(dom_id, trigger_inner, rows_html, disabled=False):
     """Same click-to-open dropdown as the RetroArch console picker
     (icons and a second line, which a native <select> cannot show)."""
     return f"""
     <div class="console-picker" id="{dom_id}-picker">
-      <button type="button" class="console-picker-trigger" onclick="selfsteamRdToggle(event, '{dom_id}')">
+      <button type="button" class="console-picker-trigger" onclick="selfsteamRdToggle(event, '{dom_id}')"{" disabled" if disabled else ""}>
         {trigger_inner}
         <span class="console-picker-caret">&#9662;</span>
       </button>
@@ -7514,7 +7524,7 @@ def _rd_console_html(state, games):
     counts.pop("other", None)
     for origin, n in sorted(counts.items(), key=lambda kv: recomps.CONSOLE_NAMES.get(kv[0], kv[0]).lower()):
         img = _rd_icon_img(origin)
-        href = _rd_url({"rd_console": origin})
+        href = _rd_url({"rd_kind": state.get("rd_kind"), "rd_console": origin})
         rows.append(f"""
       <a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" style="text-decoration:none;color:inherit">
         {img}
@@ -7573,6 +7583,8 @@ def _rd_game_html(state, games, reports):
     """Same dropdown as the console picker: RL's icon, the project's
     name, the original game underneath, and the report on the right."""
     console = state.get("rd_console")
+    if not console:
+        return _rd_dropdown("rd-game", '<span class="console-picker-placeholder">Pick a console first</span>', "", disabled=True)
     # Listed by the game's name, with the project's name underneath.
     title = lambda g: g.get("game") or g["name"]
     in_console = sorted((g for g in games if g["origin"] == console and g["reason"] in (None, recomps.NOT_LINUX)),
@@ -7580,8 +7592,9 @@ def _rd_game_html(state, games, reports):
 
     def text(g):
         sub = g["name"] if g.get("game") and g["name"] != g["game"] else ""
+        deck = '<div><span class="rd-deck">Steam Deck friendly</span></div>' if g.get("deck") else ""
         return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(title(g))}</div>'
-                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + '</div>')
+                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + deck + '</div>')
 
     def status(g):
         report = reports.get(g["id"])
@@ -7595,7 +7608,7 @@ def _rd_game_html(state, games, reports):
                         f'title="{html.escape(g["reason"], quote=True)}">{_rd_game_img(g)}{text(g)}'
                         f'<span class="rd-status">{html.escape(g["reason"])}</span></div>')
             continue
-        href = _rd_url({"rd_console": console, "rd_game": g["id"]})
+        href = _rd_url({"rd_kind": state.get("rd_kind"), "rd_console": console, "rd_game": g["id"]})
         rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
                     f'style="text-decoration:none;color:inherit">{_rd_game_img(g)}{text(g)}{status(g)}</a>')
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
@@ -7747,17 +7760,57 @@ _RL_WORDMARK = None
 
 
 def _rd_rl_header():
-    """Left panel's header: "EasySetup recomps from RecompLauncher", in
-    RecompLauncher's own badge and wordmark, linking to their site."""
+    """Left panel's header: "Recomps from RecompLauncher", with
+    RecompLauncher's own wordmark, linking to their site."""
     global _RL_WORDMARK
     if _RL_WORDMARK is None:
         with open(os.path.join(os.path.dirname(__file__), "vendor", "recomplauncher-wordmark.svg")) as f:
             _RL_WORDMARK = f.read().strip()
-    bolt = ('<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" '
-            'stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>')
     return (f'<a class="rd-rl-head" href="https://recomplauncher.com/" target="_blank" rel="noopener" '
-            f'title="Open RecompLauncher site"><span class="rd-easy">{bolt}Easy Setup</span>'
-            f'<span>recomps from</span>{_RL_WORDMARK}<span>only</span></a>')
+            f'title="Open RecompLauncher site"><span>Recomps from</span>{_RL_WORDMARK}</a>')
+
+
+def _rd_kind_tabs(state):
+    """Easy Setup | Manual Setup. Another game list, so the game goes;
+    the console stays (render_rnd drops it if the other list lacks it)."""
+    links = []
+    for kind, label in (("", "Easy Setup"), ("manual", "Manual Setup")):
+        active = " active" if (state.get("rd_kind") or "") == kind else ""
+        href = _rd_url({"rd_kind": kind, "rd_console": state.get("rd_console")})
+        links.append(f'<a class="source-label{active}" href="{html.escape(href, quote=True)}">{label}</a>')
+    return f'<div class="source-toggle">{"".join(links)}</div>'
+
+
+def _rd_start_html(app, found, picked=None):
+    """Which of the release's files the shortcut starts, for a manual
+    recomp whose program does not clearly stand out."""
+    options = '<option value="">Pick a file</option>' if not picked else ""
+    options += "".join(f'<option value="{html.escape(rel, quote=True)}"{" selected" if rel == picked else ""}>{html.escape(rel)}</option>'
+                       for rel, _score in found)
+    return (f'<div class="field-group"><label class="field-label" for="rd-start">File that starts the game '
+            f'<span class="required-asterisk">*</span></label>'
+            f'<select id="rd-start" name="rd_start" form="{_ADD_FORM_ID}">{options}</select></div>')
+
+
+_RD_MAX_STARTS = 12
+
+
+def _rd_manual_html(app):
+    needs = recomp_manual.needs(app)
+    parts = ['<div class="hint-row"><span class="info-icon">i</span>'
+             '<span>Launcher might not be game mode or controller friendly</span></div>']
+    if needs:
+        parts.append('<div class="hint-row"><span class="info-icon">i</span>'
+                     f'<span>Files required:<br><b>{html.escape(needs)}</b></span></div>')
+    start = ""
+    if recomps.installed_tag(app):
+        found = recomp_manual.candidates(app, recomps.install_dir(app))
+        if len(found) > 1:
+            start = _rd_start_html(app, found[:_RD_MAX_STARTS], recomp_manual.chosen(app) or recomp_manual.automatic(found))
+    parts.append(f'<div id="rd-start-slot">{start}</div>')
+    return "".join(parts)
+
+
 
 
 def _rd_hint(app, item):
@@ -7909,12 +7962,16 @@ def _rd_inputs_html(state, app, picked):
 
 
 def _rd_left_html(state, games, reports, app, picked):
-    parts = [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
+    manual = state.get("rd_kind") == "manual"
+    parts = [] if state.get("rd_edit_appid") else [_rd_kind_tabs(state)]
+    parts += [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
     ready = False
-    if state.get("rd_console"):
-        parts.append(f'<div class="field-group"><label class="field-label">Game <span class="required-asterisk">*</span></label>'
-                     f'{_rd_game_html(state, games, reports)}</div>')
-    if app:
+    parts.append(f'<div class="field-group"><label class="field-label">Game <span class="required-asterisk">*</span></label>'
+                 f'{_rd_game_html(state, games, reports)}</div>')
+    if app and manual:
+        parts.append(_rd_manual_html(app))
+        ready = True
+    elif app:
         inputs_html, ready = _rd_inputs_html(state, app, picked)
         dest, ctx = _rd_settings_target(app, state)
         settings_html = _rd_settings_html(app, dest, ctx, open_all=True)
@@ -7937,6 +7994,7 @@ def _rd_left_html(state, games, reports, app, picked):
             # files are picked are the ones playable there.
             ready_ids = {g["id"] for g in recomps.ready_games(app, picked)}
             ready = ready and bool(ready_ids)
+    if app:
         # The shortcut is named after the game, not the project.
         name = state.get("rd_edit_name") or _rd_shortcut_name(app)
         parts.append(f"""<div class="selfsteam-spacer"></div>
@@ -8114,6 +8172,20 @@ function selfsteamRdCreate(button) {
           window.selfsteamCancelCreate = null;
           button.textContent = s.error; button.disabled = false; button.title = s.error; selfsteamLockPage(false); return;
         }
+        if (s.start_html) {
+          // Installed, but which file starts it isn't clear: picked here,
+          // then Create again.
+          window.selfsteamCancelCreate = null;
+          var slot = document.getElementById("rd-start-slot");
+          slot.innerHTML = s.start_html;
+          button.textContent = "Pick the file that starts the game"; button.disabled = true; selfsteamLockPage(false);
+          slot.querySelector("select").addEventListener("change", function () {
+            button.disabled = !this.value;
+            button.textContent = this.value ? "Create Steam Shortcut" : "Pick the file that starts the game";
+          });
+          slot.scrollIntoView({block: "nearest"});
+          return;
+        }
         if (s.done) { window.selfsteamCancelCreate = null; location.href = "/"; return; }
         busy(s.step || "Working");
         setTimeout(poll, 1000);
@@ -8128,17 +8200,22 @@ function selfsteamRdCreate(button) {
 def render_rnd(params):
     state = _rd_state(params)
     try:
-        games = recomps.easy_setup_games()
+        app = recomps.find(state["rd_game"]) if state.get("rd_game") else None
+        if app:  # links from elsewhere only name the game
+            state["rd_kind"] = "manual" if recomp_manual.is_manual(app) else ""
+        manual = state.get("rd_kind") == "manual"
+        games = recomp_manual.games() if manual else recomps.easy_setup_games()
     except Exception as e:  # noqa: BLE001 -- shown, the page still loads
         return render(f'<div class="card"><p class="recomp-msg bad">Could not load the RnD list: {html.escape(str(e))}</p></div>',
                       page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
     reports = recomps.scores()
-    app = recomps.find(state["rd_game"]) if state.get("rd_game") else None
-    if app and recomps.unsupported_reason(app):
+    if app and not manual and recomps.unsupported_reason(app):
         app = None
     if app and not state.get("rd_console"):
         state["rd_console"] = app.get("origin") or ""
-    picked = _rd_picked(app, params) if app else {}
+    if not app and not any(g["origin"] == state.get("rd_console") and not g["reason"] for g in games):
+        state["rd_console"] = ""
+    picked = _rd_picked(app, params) if app and not manual else {}
 
     extra_head = _RECOMP_CSS + _RD_SETTINGS_CSS + """<style>
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
@@ -8156,7 +8233,8 @@ def render_rnd(params):
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
 .rd-rl-head { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.25rem; color: #0b1220; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
-.rd-easy { display: inline-flex; align-items: center; gap: 0.3rem; background: #2ee6d6; color: #0b1220; border-radius: 7px; padding: 0.2rem 0.55rem; font-size: 0.85rem; font-weight: 700; }
+.rd-deck { display: inline-block; background: #1b5e20; color: #fff; border-radius: 6px; padding: 0.1rem 0.45rem; margin-top: 0.2rem; font-size: 0.7rem; font-weight: 700; }
+#rd-start-slot:empty { display: none; }
 .rd-rl-logo { height: 1.05rem; width: auto; transform: translateY(0.243rem); } /* its baseline is 23% up from its bottom */
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .rd-hint-list li { margin: 0.1rem 0; }
@@ -8665,6 +8743,46 @@ def _start_recomp_job(app, picked, name, art_urls):
     threading.Thread(target=run, daemon=True).start()
 
 
+def _start_manual_recomp_job(app, start, name, art_urls, edit_appid="", edit_name=""):
+    """Create for a recomp without Easy Setup: its Linux release is
+    installed and gets a shortcut, the rest is done in its launcher. When
+    no file clearly starts it, the job ends with the choices instead."""
+    app_id = app["id"]
+    with _recomp_jobs_lock:
+        if (_recomp_jobs.get(app_id) or {}).get("running"):
+            return
+        _recomp_jobs[app_id] = {"running": True, "done": False, "error": None, "step": "Starting", "lines": [], "cancel": False}
+
+    def run():
+        try:
+            def step(message):
+                _recomp_job_update(app_id, step=message)
+
+            dest = recomp_manual.install(app, step)
+            found = recomp_manual.candidates(app, dest)
+            names = [rel for rel, _score in found]
+            rel = start if start in names else recomp_manual.chosen(app) or recomp_manual.automatic(found)
+            if not rel:
+                if not names:
+                    raise RuntimeError("No program found in its Linux download")
+                _recomp_job_update(app_id, running=False, done=True, start_html=_rd_start_html(app, found[:_RD_MAX_STARTS]))
+                return
+            target = recomp_manual.prepare(app, dest, rel, step)
+            step("Downloading artwork")
+            selections = {k: {"url": v} for k, v in art_urls.items() if v}
+            asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
+            step("Adding shortcut")  # last point a cancel stops it
+            _queue_edit_rename_cleanup({"rd_edit_appid": [edit_appid], "rd_edit_name": [edit_name]}, "rd", name)
+            pending_queue.add_custom(name, f'"{target}"', f'"{os.path.dirname(target)}"', "", asset_paths)
+            _recomp_job_update(app_id, running=False, done=True, step="Done")
+        except _Cancelled:
+            _recomp_job_update(app_id, running=False, done=True, error="Cancelled")
+        except Exception as e:  # noqa: BLE001 -- shown on the Create button
+            _recomp_job_update(app_id, running=False, done=True, error=str(e))
+
+    threading.Thread(target=run, daemon=True).start()
+
+
 def render_gallery(design="a"):
     # No cap on how many render -- explicitly meant to hold however many
     # shortcuts exist (a user can have hundreds), not a paginated/lazy
@@ -8746,7 +8864,7 @@ def render_gallery(design="a"):
     <span class="add-card-label">Add emulator game</span>
   </a>
   <a class="add-card add-card-colour" href="/recomps" style="--c:#7e57c2">
-    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to be decompiled/recompiled from RecompLauncher projects, only Easy Setups are listed which is around 1/5 of whole RecompLauncher catalogue. Experimental, not all games have been tested.</span></span>
+    <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to be decompiled/recompiled from RecompLauncher projects, with Easy Setup or Manual Setup (Linux only, set up in its own launcher). Experimental, not all games have been tested.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
     <span class="add-card-label">Add recomp/<wbr>decomp</span>
   </a>
@@ -9489,8 +9607,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "Signed out: reload the page"}, status=401)
                 return
             app = recomps.find((params.get("id") or [""])[0])
-            if not app or recomps.unsupported_reason(app):
+            manual = bool(app) and recomp_manual.is_manual(app)
+            if not app or (not manual and recomps.unsupported_reason(app)):
                 self._send_json({"ok": False, "error": "SelfSteam cannot set this one up"})
+                return
+            if manual:
+                name = (params.get("rd_match_name") or [""])[0].strip() or _rd_shortcut_name(app)
+                art = {basename: (params.get(f"artwork_rd_{basename}") or [""])[0] for basename in _RD_ART_FIELDS}
+                _start_manual_recomp_job(app, (params.get("rd_start") or [""])[0], name, art,
+                                         (params.get("rd_edit_appid") or [""])[0], (params.get("rd_edit_name") or [""])[0])
+                self._send_json({"ok": True, "id": app["id"]})
                 return
             picked = _rd_picked(app, params)
             per_game = recomps.per_game_inputs(app)

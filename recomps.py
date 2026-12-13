@@ -18,10 +18,12 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 import zlib
@@ -35,6 +37,7 @@ CATALOG_MAX_AGE = 3600
 _CACHE_FILE = os.path.join(os.path.expanduser("~"), ".cache", "selfsteam", "recomp-catalog.json")
 RECOMPS_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "recomps")
 _RELEASE_MARKER = ".selfsteam-release"
+_RELEASE_FILES = ".selfsteam-files.json"
 _UA = {"User-Agent": "SelfSteam"}
 
 CONSOLE_NAMES = {
@@ -46,7 +49,9 @@ CONSOLE_NAMES = {
     "ps5": "PlayStation 5", "psp": "PSP", "vita": "PS Vita", "xbox": "Xbox",
     "x360": "Xbox 360", "genesis": "Genesis", "saturn": "Saturn",
     "dc": "Dreamcast", "arcade": "Arcade", "pc": "PC", "mobile": "Mobile",
-    "amiga": "Amiga", "pce": "PC Engine", "atari2600": "Atari 2600", "other": "Other",
+    "amiga": "Amiga", "pce": "PC Engine", "atari2600": "Atari 2600",
+    "vb": "Virtual Boy", "s32x": "Sega 32X", "gg": "Game Gear", "cdi": "Philips CD-i", "xseries": "Xbox Series",
+    "other": "Other",
 }
 
 _lock = threading.Lock()
@@ -575,6 +580,12 @@ def unsupported_reason(app):
     return None
 
 
+def on_deck(app):
+    """Reported as running well on a Steam Deck, on RecompLauncher."""
+    handheld = app.get("handheld") or {}
+    return bool(handheld.get("ok")) and "Steam Deck" in (handheld.get("devices") or [])
+
+
 def easy_setup_games():
     games = []
     for app in catalog():
@@ -590,6 +601,7 @@ def easy_setup_games():
             "blurb": app.get("blurb") or "",
             "reason": unsupported_reason(app),
             "version": str(app.get("version") or ""),
+            "deck": on_deck(app),
         })
     games.sort(key=lambda g: g["name"].lower())
     return games
@@ -1082,8 +1094,52 @@ def _release(app):
     tag = (app.get("linux_tag") if platform(app) == "linux" else None) or app.get("tag")
     url = (f"https://api.github.com/repos/{repo}/releases/tags/{tag}" if tag
            else f"https://api.github.com/repos/{repo}/releases/latest")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=30) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        if e.code != 404 or not tag:
+            raise
+    # The catalog's release is gone (replaced by a newer one).
+    url = f"https://api.github.com/repos/{repo}/releases/latest"
     with urllib.request.urlopen(urllib.request.Request(url, headers=_UA), timeout=30) as resp:
         return json.load(resp)
+
+
+def _zip_link(z, info, files):
+    """One symlink out of a zip, unless it points outside the release."""
+    path = os.path.realpath(os.path.join(files, os.path.dirname(info.filename)))
+    link = os.path.join(path, os.path.basename(info.filename))
+    to = z.read(info).decode("utf-8", "replace")
+    root = os.path.realpath(files)
+    if os.path.isabs(to) or os.path.commonpath([root, os.path.realpath(os.path.join(path, to))]) != root \
+            or os.path.commonpath([root, path]) != root:
+        return
+    os.makedirs(path, exist_ok=True)
+    if not os.path.lexists(link):
+        os.symlink(to, link)
+
+
+def _keep_added(old, new):
+    """Before an update replaces a release: files of the old one go, files
+    added since (saves, game files put in a folder the release ships) are
+    moved over. Only with the old release's file list; installs made
+    before it was kept are handled a whole folder at a time."""
+    try:
+        with open(os.path.join(old, _RELEASE_FILES)) as f:
+            shipped = set(json.load(f))
+    except (OSError, ValueError):
+        return
+    for folder, _dirs, names in os.walk(old):
+        for n in names:
+            path = os.path.join(folder, n)
+            rel = os.path.relpath(path, old)
+            if rel in shipped:
+                if not os.path.lexists(os.path.join(new, rel)):
+                    os.remove(path)
+            elif rel not in (_RELEASE_MARKER, _RELEASE_FILES) and not os.path.lexists(os.path.join(new, rel)):
+                os.makedirs(os.path.dirname(os.path.join(new, rel)), exist_ok=True)
+                shutil.move(path, os.path.join(new, rel))
 
 
 def install(app, step=lambda _msg: None):
@@ -1117,17 +1173,28 @@ def install(app, step=lambda _msg: None):
                     # Zips made on Windows can store "kit\\game\\x" paths;
                     # Linux would keep the backslashes in one file name.
                     info.filename = info.filename.replace("\\", "/")
-                    z.extract(info, files)
                     mode = info.external_attr >> 16
+                    if stat.S_ISLNK(mode):
+                        # zipfile writes a link as a text file holding its target.
+                        _zip_link(z, info, files)
+                        continue
+                    z.extract(info, files)
                     if mode & 0o111:
                         os.chmod(os.path.join(files, info.filename), mode & 0o777)
         elif name.endswith(".appimage"):
             # Saved under the name the start command expects: releases
             # carry a version in the file name, start.program does not.
             programs = (app.get("launcher") or {}).get("start", {}).get("program") or []
-            saved = next((p for p in programs if p.lower().endswith(".appimage")), asset["name"])
+            saved = next((p for p in programs if p.lower().endswith(".appimage")),
+                         asset["name"] if _is_easy_setup(app) else f"{app['id']}.AppImage")
             shutil.move(archive, os.path.join(files, saved))
             os.chmod(os.path.join(files, saved), 0o755)
+        elif name.endswith((".7z", ".rar", ".tar.zst")):
+            result = subprocess.run(["bsdtar", "-xf", archive, "-C", files], capture_output=True, text=True)
+            if result.returncode:
+                raise RuntimeError(f"Could not unpack {asset['name']}: {result.stderr.strip()[:200]}")
+        elif not archives.is_archive(name):  # the program itself, or a .flatpak
+            shutil.move(archive, os.path.join(files, asset["name"]))
         else:
             with tarfile.open(archive) as t:
                 t.extractall(files, filter="tar")
@@ -1137,12 +1204,17 @@ def install(app, step=lambda _msg: None):
             files = os.path.join(files, entries[0])
         # Keep what is not part of the release: saves (recompdata),
         # unpacked copies (rom) and game files taken out of a disc.
+        release_files = sorted(os.path.relpath(os.path.join(folder, n), files)
+                               for folder, _dirs, names in os.walk(files) for n in names)
         if os.path.isdir(dest):
+            _keep_added(dest, files)
             for name in os.listdir(dest):
-                if name != _RELEASE_MARKER and not os.path.exists(os.path.join(files, name)):
+                if name not in (_RELEASE_MARKER, _RELEASE_FILES) and not os.path.exists(os.path.join(files, name)):
                     shutil.move(os.path.join(dest, name), os.path.join(files, name))
         with open(os.path.join(files, _RELEASE_MARKER), "w") as f:
             f.write(tag)
+        with open(os.path.join(files, _RELEASE_FILES), "w") as f:
+            json.dump(release_files, f)
         if os.path.exists(dest):
             shutil.rmtree(dest)
         shutil.move(files, dest)
