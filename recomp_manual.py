@@ -7,6 +7,8 @@ Functions:
   is_manual(app) -- one of these, with a Linux build this machine can run.
   games() -- the list for the Recomps page, like recomps.easy_setup_games.
   needs(app) -- the game files it needs, in a few words, or "".
+  copies(app), note(app), region_unknown(app) -- which copy fits, and
+    what to do, as far as RecompLauncher says.
   install(app, step) -- downloads and unpacks the release, returns its folder.
   candidates(app, dest) -- files that could start the game, best first.
   automatic(found) -- the one to use when it clearly stands out, else None.
@@ -61,6 +63,36 @@ def needs(app):
     if not game or _key(game) in (_key(app.get("name")), _key((app.get("repo") or "").split("/")[-1])):
         return ""
     return f"Your own copy of {game}"
+
+
+_REGION = re.compile(r"\b(USA?|NTSC(-[UJ])?|PAL|EUR?|Europe(an)?|Japan(ese)?|JPN?|American|Korean?|S[CL][UEP][SMH][-_ ]?\d+)\b")
+_DISC_REGIONS = {"E": "USA", "P": "Europe", "J": "Japan", "K": "Korea"}
+_SONY_REGIONS = {"U": "USA", "E": "Europe", "P": "Japan"}
+
+
+def copies(app):
+    """The disc codes RecompLauncher lists as fitting, with their region
+    when the code tells it: ["USA (GMSE01)"]."""
+    out = []
+    for code in app.get("copy_ids") or []:
+        region = ""
+        if app.get("origin") in ("gc", "wii") and re.fullmatch(r"[A-Z0-9]{6}", code):
+            region = _DISC_REGIONS.get(code[3], "")
+        elif re.match(r"S[CL][UEP][SM]", code):
+            region = _SONY_REGIONS[code[2]]
+        out.append(f"{region} ({code})" if region else code)
+    return out
+
+
+def note(app):
+    """What RecompLauncher tells players to do, or ""."""
+    return re.sub(r"\s+", " ", app.get("player_note") or "").strip()
+
+
+def region_unknown(app):
+    """A console game whose region nothing shown here tells."""
+    return (app.get("origin") not in ("pc", "mobile", "arcade", "other") and not app.get("copy_ids")
+            and not _REGION.search(f"{needs(app)} {note(app)}"))
 
 
 def _elf_program(path):

@@ -7800,8 +7800,14 @@ def _rd_manual_html(app):
     parts = ['<div class="hint-row"><span class="info-icon">i</span>'
              '<span>Launcher might not be game mode or controller friendly</span></div>']
     if needs:
+        copies = recomp_manual.copies(app)
+        which = (f'<br>Version: <b>{html.escape(", ".join(copies))}</b>' if copies
+                 else "<br>RecompLauncher doesn't say which region" if recomp_manual.region_unknown(app) else "")
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
-                     f'<span>Files required:<br><b>{html.escape(needs)}</b></span></div>')
+                     f'<span>Files required:<br><b>{html.escape(needs)}</b>{which}</span></div>')
+    note = recomp_manual.note(app)
+    if note:
+        parts.append(f'<div class="hint-row"><span class="info-icon">i</span><span>{html.escape(note)}</span></div>')
     start = ""
     if recomps.installed_tag(app):
         found = recomp_manual.candidates(app, recomps.install_dir(app))
