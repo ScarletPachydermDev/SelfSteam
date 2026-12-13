@@ -910,6 +910,10 @@ EDEN_FLATHUB_APP_ID = "dev.eden_emu.eden"
 # set.
 # Nextendo offers more than one emulator build (Ryujinx now, Citron
 # announced), each its own catalog entry under the Nextendo tab.
+# Nextendo's service shut down (2026-12): its source is hidden from the
+# Emulators tab. All the code stays; set True to bring the source back
+# (or reuse it for a similar service).
+NEXTENDO_ENABLED = False
 NEXTENDO_NAME = "Nextendo Ryujinx"
 SWITCH_DLC_UPDATE_EMULATORS = {"Ryubing", "Ryubing (AppImage)", "Ryubing Canary (AppImage)", NEXTENDO_NAME}
 # The Nextendo tab's whole emulator list; the Emulators tab hides these.

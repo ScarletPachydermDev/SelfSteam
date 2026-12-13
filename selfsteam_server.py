@@ -5158,6 +5158,12 @@ def _emulators_tab_panel_html(state, chosen=None):
     # Nextendo is a third install source beside Flathub and AppImage;
     # em_next marks it (kept so older links still land there).
     next_tab = bool(state.get("em_next")) or install_source == "nextendo"
+    if not standalone_emulators.NEXTENDO_ENABLED:
+        # Source hidden (service shut down): only an existing Nextendo
+        # shortcut being edited still opens on its own list.
+        next_tab = emulator in standalone_emulators.NEXT_EMULATORS
+        if not next_tab and install_source == "nextendo":
+            install_source = "flathub"
     if next_tab:
         install_source = "nextendo"
     if next_tab:
@@ -5205,7 +5211,7 @@ def _emulators_tab_panel_html(state, chosen=None):
     <div class="source-toggle" style="margin-bottom:0.6rem">
       {_source_toggle_link("flathub", "Flathub")}
       {_source_toggle_link("binary", "AppImage", appimage_tooltip)}
-      {_source_toggle_link("nextendo", "Nextendo", nextendo_tooltip)}
+      {_source_toggle_link("nextendo", "Nextendo", nextendo_tooltip) if standalone_emulators.NEXTENDO_ENABLED else ""}
     </div>"""
 
     # bios_slots (xemu so far): more than one required BIOS-type file,
