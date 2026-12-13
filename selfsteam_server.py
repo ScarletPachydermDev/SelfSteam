@@ -7323,7 +7323,6 @@ def _reports_html(report):
     if not report or not report.get("n"):
         return '<p style="opacity:0.7">No player reports yet on RecompLauncher.</p>'
     v = report.get("verdicts") or {}
-    total = sum(v.get(k, 0) for k in _VERDICT_COLOURS) or 1
     bar = "".join(f'<span style="flex:{v[k]};background:{c}"></span>' for k, c in _VERDICT_COLOURS.items() if v.get(k))
     labels = {"runs": "Runs well", "issues": "Has issues", "broken": "Broken"}
     legend = "".join(f'<span><b style="color:{c}">●</b> {labels[k]} {v.get(k, 0)}</span>' for k, c in _VERDICT_COLOURS.items())
@@ -7713,7 +7712,6 @@ def _rd_optional_html(state, app, picked, item):
     iid = item.get("id", "game")
     path = picked.get(iid)
     title = _rd_title(item, "DLC" if item.get("role") == "dlc" else "Extra file")
-    dom = f"rd-{iid}-source"
     rows, ok, message = "", True, ""
     if path and os.path.exists(path):
         ok, message = recomps.check_input(app, item, path)
@@ -7870,7 +7868,7 @@ def _rd_left_html(state, games, reports, app, picked):
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
     else:
         button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
-                  f'Create Steam Shortcut</button>')
+                  'Create Steam Shortcut</button>')
     return f"""
 <div class="card">
   {_rd_rl_header()}
@@ -8308,7 +8306,7 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
         return f'<div class="rd-set-row"><label class="rd-set-label">{html.escape(s["label"])}</label>{control}{help_html}</div>'
 
     blocks = []
-    for gi, (group, items) in enumerate(groups.items()):
+    for group, items in groups.items():
         main = "".join(row(s) for s in items if not s["advanced"])
         adv = "".join(row(s) for s in items if s["advanced"])
         if adv and main:  # a group of only advanced ones is its own fold already
@@ -8474,8 +8472,10 @@ def _start_recomp_job(app, picked, name, art_urls):
             for iid, path in picked.items():
                 item = items[iid]
 
-                def on_progress(done, total, name=os.path.basename(path)):
-                    _recomp_job_update(app_id, step=f"Extracting {name} ({done * 100 // total}%)")
+                file_name = os.path.basename(path)
+
+                def on_progress(done, total, file_name=file_name):
+                    _recomp_job_update(app_id, step=f"Extracting {file_name} ({done * 100 // total}%)")
 
                 _recomp_job_update(app_id, step=f"Checking {os.path.basename(path)}")
                 ok, message = recomps.check_input(app, item, path, picked)
@@ -8571,9 +8571,8 @@ def _start_recomp_job(app, picked, name, art_urls):
             _recomp_job_update(app_id, running=False, done=True, error="Cancelled", proc=None)
         except Exception as e:  # noqa: BLE001 -- shown on the Create button
             with _recomp_jobs_lock:
-                if (_recomp_jobs.get(app_id) or {}).get("cancel"):
-                    e = "Cancelled"
-            _recomp_job_update(app_id, running=False, done=True, error=str(e), proc=None)
+                cancelled = (_recomp_jobs.get(app_id) or {}).get("cancel")
+            _recomp_job_update(app_id, running=False, done=True, error="Cancelled" if cancelled else str(e), proc=None)
 
     threading.Thread(target=run, daemon=True).start()
 
@@ -8618,7 +8617,7 @@ def render_gallery(design="a"):
                  ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
                  ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
         out = ""
-        for i, (label, kind, test) in enumerate(kinds):
+        for label, kind, test in kinds:
             mine = [s for s in items if test(s)]
             for n, sc in enumerate(mine):
                 card = _poster_card_html(sc, pending_removal_appids, design)
