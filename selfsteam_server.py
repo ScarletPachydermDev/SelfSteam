@@ -7719,6 +7719,12 @@ def _rd_inputs_html(state, app, picked):
     for item in recomps.shown_inputs(app):
         iid = item.get("id", "game")
         if item.get("optional"):
+            parent = item.get("disc_for")
+            if parent and not picked.get(iid):
+                # Disc 2: only once the picked disc is found incomplete.
+                base = next((i for i in recomps.shown_inputs(app) if i.get("id", "game") == parent), {})
+                if not recomps.needs_other_disc(base, picked.get(parent)):
+                    continue
             block, ok = _rd_optional_html(state, app, picked, item)
             out.append(block)
             all_ok = all_ok and ok

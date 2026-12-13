@@ -257,6 +257,15 @@ def disc_check(item, paths):
     return True, "Disc: has game's files, copied out on Create"
 
 
+def needs_other_disc(item, path):
+    """Whether a picked disc holds only part of the game's files, so its
+    Disc 2 row is shown. Needs the game's file list to tell."""
+    if not (path and os.path.isfile(path) and disc_images.is_disc_image(path)):
+        return False
+    ok, message = disc_check(item, [path])
+    return not ok and message.startswith("Has only part")
+
+
 def unpack_discs(app, item, picked, on_progress=lambda _d, _t: None):
     """Copy the files off the picked discs into one folder beside the
     install, and return the folder holding the game's files."""
