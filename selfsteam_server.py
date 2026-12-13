@@ -1247,6 +1247,7 @@ PAGE_TAIL = """</main>
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
       + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
+      + " .rd-easy { background: #2ee6d6 !important; color: #0b1220 !important; }"
   }); btn.innerHTML = SUN_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   if (localStorage.getItem(KEY) === "1") enable(); else disable();
