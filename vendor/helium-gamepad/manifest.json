@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "SelfSteam controller navigation",
+  "version": "1.0",
+  "description": "D-pad moves between links and buttons, A clicks, B goes back. Also stops Steam's keyboard typing letters twice.",
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["typing.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    },
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "exclude_matches": [
+        "*://*.geforcenow.com/*", "*://*.xbox.com/*", "*://luna.amazon.com/*", "*://luna.amazon.co.uk/*",
+        "*://luna.amazon.de/*", "*://luna.amazon.fr/*", "*://luna.amazon.it/*", "*://luna.amazon.es/*",
+        "*://luna.amazon.ca/*", "*://*.boosteroid.com/*", "*://*.youtube.com/tv*"
+      ],
+      "js": ["tabbable.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

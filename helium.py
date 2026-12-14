@@ -13,12 +13,18 @@ the same settings the pop-ups write. Widevine also only works from the
 start after the one that downloaded it, so prepare() does that download
 in a hidden run.
 
+Controllers: vendor/helium-gamepad is a small extension that moves around
+a site with the D-pad, whatever the controller and without a Steam Input
+layout. It is loaded on every launch, from a copy the host can see. It
+also stops SteamOS's keyboard module typing every letter twice.
+
 Helium does not update itself on Linux: update() does, at SelfSteam's
 start and whenever a shortcut is created.
 
 Functions:
   installed() -- whether the AppImage is there.
   update() -- installs it, or replaces it when a newer release is out.
+  install_addon() -- (re)copies the controller extension.
   running() -- whether a shortcut has it open.
   prepare(drm) -- stores the DRM answer, downloads Widevine if needed.
   launch_args(url, user_agent=None) -- argv for a fullscreen shortcut.
@@ -29,6 +35,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import subprocess
 import threading
 import urllib.request
@@ -42,6 +49,8 @@ _RELEASE_API = "https://api.github.com/repos/imputnet/helium-linux/releases/late
 
 _DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "helium")
 APPIMAGE = os.path.join(_DIR, "Helium.AppImage")
+_ADDON_SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "helium-gamepad")
+_ADDON = os.path.join(_DIR, "gamepad-addon")
 _VERSION_FILE = os.path.join(_DIR, "version")
 _PROFILE = os.path.join(_DIR, "profile")
 _PREFERENCES = os.path.join(_PROFILE, "Default", "Preferences")
@@ -109,6 +118,10 @@ def _download_newest():
             os.remove(part)
     with open(_VERSION_FILE, "w") as f:
         f.write(release["tag_name"])
+
+
+def install_addon():
+    shutil.copytree(_ADDON_SOURCE, _ADDON, dirs_exist_ok=True)
 
 
 def running():
@@ -193,6 +206,7 @@ kill $wrapper 2>/dev/null
 
 def prepare(drm):
     with _lock:
+        install_addon()
         _store_answer(drm)
         if not drm or os.path.exists(_WIDEVINE_READY):
             return
@@ -209,7 +223,7 @@ def prepare(drm):
 def launch_args(url, user_agent=None):
     """Quoted where needed: joined with spaces into LaunchOptions."""
     args = [
-        APPIMAGE, f"--user-data-dir={_PROFILE}", f"--app={url}",
+        APPIMAGE, f"--user-data-dir={_PROFILE}", f"--load-extension={_ADDON}", f"--app={url}",
         "--kiosk", "--start-fullscreen", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check",
         # Arrow keys (a controller's D-pad) move between links and buttons.
         "--enable-spatial-navigation",

@@ -2483,19 +2483,16 @@ def _state_qs(query, couch_mode, ra_state=None, em_state=None, **extra):
 def _url_browser_html():
     """The URL tab's browser: always Helium, with the DRM question. The
     answer is saved on the click and applied when a shortcut is created."""
-    check = (f'<span class="apps-card-shortcut-check" title="Already installed">{_CHECK_ICON_SVG}</span>'
-             if helium.installed() else "")
     checked = " checked" if config.get_helium_drm() else ""
     return f"""
   <div class="field-group">
-    <label class="field-label">Opens in {_info_tooltip_icon_html("Downloaded when the first shortcut is created. Logins are shared by all your sites.")}</label>
+    <label class="field-label">SelfSteam uses: {_info_tooltip_icon_html("Downloaded when the first shortcut is created. Logins are shared by all your sites.")}</label>
     <div class="apps-card">
       <div class="apps-card-link">
         <img class="apps-card-icon" src="{helium.ICON}" alt="" loading="lazy">
         <div class="apps-card-text"><div class="apps-card-name">{helium.NAME}</div></div>
       </div>
       <div class="apps-card-extras">
-        {check}
         <a class="apps-card-homepage" href="{helium.HOMEPAGE}" target="_blank" rel="noopener" title="Open its GitHub page">{_EXTERNAL_LINK_ICON_SVG}</a>
       </div>
     </div>
@@ -2540,7 +2537,7 @@ def _url_tab_panel_html(query="", couch_mode=False, chosen=None, name_reset_href
             hint = f'<div class="hint-row warning"><span class="info-icon">!</span><span>{html.escape(resolved.warning)}</span></div>'
         elif resolved.url:
             shown = resolved.url.removeprefix("https://").removeprefix("http://")
-            hint = f'<div class="hint-row"><span class="info-icon">i</span><span>Shortcut for {html.escape(shown)} will be added</span></div>'
+            hint = f'<div class="hint-row"><span class="info-icon">i</span><span>Shortcut for <strong>{html.escape(shown)}</strong> will be added</span></div>'
 
     # Clear is a real link (not a type=reset button): reset only restores
     # a field to its HTML value attribute, which after a search *is* the
@@ -2594,8 +2591,8 @@ def _url_tab_panel_html(query="", couch_mode=False, chosen=None, name_reset_href
   </div>
   {couch_row}
   {hint}
-  {_url_browser_html()}
   <div class="selfsteam-spacer"></div>
+  {_url_browser_html()}
   {name_field}"""
 
 
@@ -11075,6 +11072,7 @@ def main():
     threading.Thread(target=_watch_for_update_and_restart, daemon=True).start()
     threading.Thread(target=_check_preflight_update_on_selfsteam_version_change, daemon=True).start()
     if helium.installed():
+        helium.install_addon()
         threading.Thread(target=helium.update, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"SelfSteam listening on http://0.0.0.0:{PORT}/")
