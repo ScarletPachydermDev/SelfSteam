@@ -16,3 +16,7 @@ Vendored third-party code, committed as plain source (not a git submodule).
 - `name-field-wand.webp` — decorative icon in the Name field, not
   third-party: user-supplied PNG screenshot, cropped to content,
   recolored to `--text-dim` grey, converted to WebP here.
+- Steam Deck badge on recomps (inline in `selfsteam_server.py`,
+  `_STEAM_DECK_ICON_SVG`) — from Kenney's
+  [Input Prompts](https://kenney.nl/assets/input-prompts) 1.5, CC0,
+  cropped and recolored to the text's own color.

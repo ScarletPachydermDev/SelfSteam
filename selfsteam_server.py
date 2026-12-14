@@ -154,6 +154,11 @@ _SEARCH_ICON_SVG = (
     'stroke-width="3" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle>'
     '<line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>'
 )
+# "Steam Deck" from Kenney's Input Prompts (kenney.nl, CC0), cropped, in the
+# text's own colour.
+_STEAM_DECK_ICON_SVG = (
+    '<svg width="30" height="15" viewBox="8 20 48 24" fill="currentColor" aria-hidden="true"><path d="M51 24 L50.75 23.3 Q50.45 23 50 23 49.6 23 49.3 23.3 49 23.6 49 24 49 24.45 49.3 24.7 49.6 25 50 25 L50.75 24.7 51 24 M12 20 L52 20 Q56 20 56 24 L56 36 Q56 44 48 44 L16 44 Q8 44 8 36 L8 24 Q8 20 12 20 M12.95 30.7 Q11 30.7 11 32.65 L11 34.75 Q11 36.7 12.95 36.7 L15.05 36.7 Q17 36.7 17 34.75 L17 32.65 Q17 30.7 15.05 30.7 L12.95 30.7 M13 23 L13 25 11 25 11 27 13 27 13 29 15 29 15 27 17 27 17 25 15 25 15 23 13 23 M21 23 Q19 23 19 25 L19 39 Q19 41 21 41 L43 41 Q45 41 45 39 L45 25 Q45 23 43 23 L21 23 M49 26 L48.75 25.3 Q48.45 25 48 25 47.6 25 47.3 25.3 47 25.6 47 26 47 26.45 47.3 26.7 L48 27 48.75 26.7 49 26 M48.95 30.7 Q47 30.7 47 32.65 L47 34.75 Q47 36.7 48.95 36.7 L51.05 36.7 Q53 36.7 53 34.75 L53 32.65 Q53 30.7 51.05 30.7 L48.95 30.7 M51 28 L50.75 27.3 Q50.45 27 50 27 49.6 27 49.3 27.3 49 27.6 49 28 49 28.45 49.3 28.7 49.6 29 50 29 L50.75 28.7 51 28 M53 26 L52.75 25.3 Q52.45 25 52 25 51.6 25 51.3 25.3 51 25.6 51 26 51 26.45 51.3 26.7 51.6 27 52 27 L52.75 26.7 53 26"></path></svg>'
+)
 # Apps tab: links out to an app's own real homepage (Flathub's own
 # listing, or the AppImage entry's own project page -- see
 # appimage_apps.APPS' own "homepage" field).
@@ -7442,7 +7447,7 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_kind", "rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared",
+_RD_KEYS = ["rd_kind", "rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_match", "rd_resolved", "rd_sgdb_cleared",
             "rd_tab", "rd_edit_appid", "rd_edit_name"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
@@ -7591,11 +7596,14 @@ def _rd_game_html(state, games, reports):
     in_console = sorted((g for g in games if g["origin"] == console and g["reason"] in (None, recomps.NOT_LINUX)),
                         key=lambda g: (title(g).lower(), g["name"].lower()))
 
+    def deck(g):
+        return (f'<span class="rd-deck" role="img" aria-label="Steam Deck compatible" title="Steam Deck compatible">{_STEAM_DECK_ICON_SVG}</span>'
+                if g.get("deck") else "")
+
     def text(g):
         sub = g["name"] if g.get("game") and g["name"] != g["game"] else ""
-        deck = '<div><span class="rd-deck">Steam Deck friendly</span></div>' if g.get("deck") else ""
-        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(title(g))}</div>'
-                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + deck + '</div>')
+        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(title(g))}{deck(g)}</div>'
+                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + '</div>')
 
     def status(g):
         report = reports.get(g["id"])
@@ -7618,6 +7626,7 @@ def _rd_game_html(state, games, reports):
         trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
         # RL's page for it, on the right (a span: links can't sit in a button).
         rl = f"https://recomplauncher.com/game/{current['id']}"
+        trigger += deck(current)
         trigger += (f'<span role="link" tabindex="0" class="apps-card-homepage" title="Open its RecompLauncher page" '
                     f'style="margin-left:auto;cursor:pointer;padding:0 0.3rem" '
                     f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(rl), quote=True)},\'_blank\',\'noopener\')">{_EXTERNAL_LINK_ICON_SVG}</span>')
@@ -8027,17 +8036,25 @@ def _rd_left_html(state, games, reports, app, picked):
 </div>"""
 
 
+def _rd_match_index(state, matches):
+    """The SGDB match clicked in the list, by its id; None before a pick
+    (or when the list no longer has it)."""
+    wanted = state.get("rd_match")
+    return next((i for i, m in enumerate(matches) if wanted and str(m.get("id")) == wanted), None)
+
+
 def _rd_middle_html(state, picked, matches, app):
     term = state.get("rd_sgdb_q") or ("" if state.get("rd_sgdb_cleared") else
                                       (matches[0]["name"] if matches else _rd_shortcut_name(app) if app else ""))
     hidden = "".join(f'<input type="hidden" name="{k}" value="{html.escape(v, quote=True)}">'
-                     for k, v in state.items() if v and k not in ("rd_sgdb_q", "rd_resolved", "rd_sgdb_cleared"))
+                     for k, v in state.items() if v and k not in ("rd_sgdb_q", "rd_match", "rd_resolved", "rd_sgdb_cleared"))
     hidden += "".join(f'<input type="hidden" name="inp_{html.escape(k, quote=True)}" value="{html.escape(v, quote=True)}">'
                       for k, v in picked.items())
     disabled = "" if (app and sgdb.has_api_key()) else " disabled"
-    clear_href = _rd_url(state, picked, rd_sgdb_q="", rd_resolved="", rd_sgdb_cleared="1")
+    clear_href = _rd_url(state, picked, rd_sgdb_q="", rd_match="", rd_resolved="", rd_sgdb_cleared="1")
     if matches and sgdb.has_api_key() and matches[0].get("id") is not None:
-        rows = "".join(f'<a class="{"selected" if i == 0 else ""}" href="{html.escape(_rd_url(state, picked), quote=True)}">{html.escape(m["name"])}</a>'
+        selected = _rd_match_index(state, matches) or 0
+        rows = "".join(f'<a class="{"selected" if i == selected else ""}" href="{html.escape(_rd_url(state, picked, rd_match=str(m["id"])), quote=True)}">{html.escape(m["name"])}</a>'
                        for i, m in enumerate(matches))
         list_html = f'<div class="boxed-list">{rows}</div>'
     else:
@@ -8194,11 +8211,18 @@ function selfsteamRdCreate(button) {
           return;
         }
         if (s.done) { window.selfsteamCancelCreate = null; location.href = "/"; return; }
+        if (!s.running) {
+          // No such job any more: SelfSteam restarted while it ran.
+          window.selfsteamCancelCreate = null;
+          button.textContent = "Interrupted, try again"; button.disabled = false; selfsteamLockPage(false); return;
+        }
         busy(s.step || "Working");
         setTimeout(poll, 1000);
       }).catch(function () { setTimeout(poll, 2000); });
     };
     poll();
+  }).catch(function () {
+    button.textContent = "Could not start, try again"; button.disabled = false; selfsteamLockPage(false);
   });
 }
 </script>""" % (_ADD_FORM_ID, _ADD_FORM_ID)
@@ -8241,7 +8265,7 @@ def render_rnd(params):
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
 @media (max-width: 700px) { .selfsteam-header-title strong:has(.rd-rl-head) { white-space: normal; font-size: 1.15rem; line-height: 1.5; } .selfsteam-header-title .rd-rl-logo { height: 1.2rem; } }
 .rd-rl-head { color: inherit; text-decoration: none; white-space: nowrap; }
-.rd-deck { display: inline-block; background: #1b5e20; color: #fff; border-radius: 6px; padding: 0.1rem 0.45rem; margin-top: 0.2rem; font-size: 0.7rem; font-weight: 700; }
+.rd-deck { display: inline-flex; flex: none; vertical-align: -2px; margin-left: 0.5rem; }
 #rd-start-slot:empty { display: none; }
 .rd-rl-logo { height: 1.3rem; width: auto; vertical-align: baseline; transform: translateY(0.3rem); } /* its baseline is 23% up from its bottom */
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
@@ -8267,13 +8291,17 @@ def render_rnd(params):
         if app:
             name = _rd_shortcut_name(app)
             matches = _resolve_matches(name, service_resolver.Resolved(name=name), state.get("rd_sgdb_q"))
-            if matches and matches[0].get("id") is not None:
-                candidates = _fetch_candidates(matches[0]["id"])
-            # RecompLauncher's own artwork first, so it is the default pick.
+            clicked = _rd_match_index(state, matches)
+            if matches and matches[clicked or 0].get("id") is not None:
+                candidates = _fetch_candidates(matches[clicked or 0]["id"])
+            # RecompLauncher's own artwork first, so it is the default
+            # pick; second once a match was clicked, whose artwork leads.
             for basename, field in _RD_ART_FIELDS.items():
                 url = app.get(field)
                 if url:
-                    candidates[basename] = [{"url": url, "thumb": url}] + list(candidates.get(basename) or [])
+                    found = list(candidates.get(basename) or [])
+                    lead = 0 if clicked is None else 1
+                    candidates[basename] = found[:lead] + [{"url": url, "thumb": url}] + found[lead:]
         right = _artwork_picker_html(candidates, prefix="rd_")
 
     add_form = ""
