@@ -8998,7 +8998,7 @@ def render_gallery(design="a"):
         if name != "Games" or design == "b":
             return "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
         # One Games grid, kinds one after another (RetroArch, emulators,
-        # recomps), a thin line in its colour before each next kind.
+        # recomps), a thin line in its colour before each kind.
         kinds = [("RetroArch", "retroarch", lambda s: s.get("ra_console") and not s.get("recomp")),
                  ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
                  ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
@@ -9007,7 +9007,7 @@ def render_gallery(design="a"):
             mine = [s for s in items if test(s)]
             for n, sc in enumerate(mine):
                 card = _poster_card_html(sc, pending_removal_appids, design)
-                if n == 0 and out:
+                if n == 0:
                     card = card.replace('class="shortcut-poster', f'style="--c:{_KIND_COLOURS[kind]}" title="{label}" class="shortcut-poster kind-start', 1)
                 out += card
         return out
