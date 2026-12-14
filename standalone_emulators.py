@@ -6,8 +6,8 @@ contained application with its own CLI conventions. There's no shared
 launch pattern across them, so each gets its own small args-builder
 function rather than a generic one.
 
-Two install_type values, matching the Emulators tab's own Flathub/
-AppImage toggle:
+Two install_type values (package_label names the package each entry
+comes as, for the Emulators tab's own list):
   "flathub" -- a real Flatpak app, installed via `flatpak install`.
   "binary"  -- a portable build (AppImage or tarball) resolved fresh from
                the emulator project's own update API/release feed each
@@ -45,8 +45,9 @@ import steamos_session
 # Functions, grouped:
 #
 # Public catalog/dispatch API (used by selfsteam_server.py):
-#   by_install_type(install_type) -- emulator names filtered to "flathub" or "binary".
-#   picker_emulator_names(install_type) -- the same, minus the Eden CPU-target
+#   package_label(name) -- "Flathub", "AppImage" or "Tarball".
+#   project_page(name) -- its Flathub page, or its GitHub (etc.) repository.
+#   picker_emulator_names() -- every emulator name, minus the Eden CPU-target
 #     variants this machine's own CPU can't use (see detect_eden_variant).
 #   installed(name) / install(name) -- whether/how to install an entry's own app.
 #   flathub_app_id_installed(app_id) / install_flathub_app_id(app_id) -- same, for a bare Flathub app_id not in EMULATORS (the Apps tab).
@@ -3767,7 +3768,7 @@ EMULATORS = {
         # one. Dict key keeps "(AppImage)" for internal uniqueness (same
         # reasoning as the Ryubing/Ryubing Canary entries below) but
         # display_name drops it from what's actually shown -- the
-        # install-source toggle (Flathub/AppImage) already makes that
+        # package label beside it in the list already makes that
         # distinction visible on its own.
         "display_name": "Xenia Canary",
         "release_api": "https://api.github.com/repos/pkgforge-dev/xenia-canary-AppImage/releases?per_page=1",
@@ -3784,10 +3785,26 @@ EMULATORS = {
 }
 
 
-def by_install_type(install_type):
-    """Emulator names filtered to one install_type -- what the Emulators
-    tab's Flathub/AppImage toggle actually switches between."""
-    return [name for name, entry in EMULATORS.items() if entry["install_type"] == install_type]
+def package_label(name):
+    """Where this emulator comes from: Flathub, or else the kind of file
+    its own developer releases."""
+    entry = EMULATORS[name]
+    if entry["install_type"] == "flathub":
+        return "Flathub"
+    return "Tarball" if entry.get("archive_binary") else "AppImage"
+
+
+def project_page(name):
+    """The web page of what gets installed: its Flathub page, or the
+    repository its releases come from."""
+    entry = EMULATORS[name]
+    if entry["install_type"] == "flathub":
+        return f"https://flathub.org/apps/{entry['app_id']}"
+    # https://api.github.com/repos/<owner>/<repo>/releases..., or on a
+    # Forgejo server https://<host>/api/v1/repos/<owner>/<repo>/releases...
+    server, _, rest = entry["release_api"].partition("/repos/")
+    server = server.replace("://api.github.com", "://github.com").removesuffix("/api/v1")
+    return f"{server}/{'/'.join(rest.split('/')[:2])}"
 
 
 def _cpuinfo_vendor_family_flags():
@@ -3863,8 +3880,14 @@ def detect_eden_variant():
     return _EDEN_CPU_TARGETS["legacy"]
 
 
-def picker_emulator_names(install_type):
-    """by_install_type, minus the Eden CPU-target variants this machine
+# Not offered for new shortcuts any more. Their entries stay, so a
+# shortcut made with one still launches and can still be edited.
+RETIRED_EMULATORS = frozenset({"Ryubing"})  # the Flathub one; the AppImages stay
+
+
+def picker_emulator_names():
+    """Every emulator name, minus RETIRED_EMULATORS and the Eden
+    CPU-target variants this machine
     can't use -- the Emulators tab's own picker listed all four on
     every visit even though which one is right is a fixed hardware
     fact, not a preference, so it was a re-decision every single time.
@@ -3872,7 +3895,7 @@ def picker_emulator_names(install_type):
     Any variant that's already installed stays listed no matter what
     was detected, so a build picked before this existed never silently
     disappears out from under an existing shortcut."""
-    names = by_install_type(install_type)
+    names = [n for n in EMULATORS if n not in RETIRED_EMULATORS]
     wanted = detect_eden_variant()
     if wanted is None:
         return names

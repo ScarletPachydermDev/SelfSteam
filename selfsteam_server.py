@@ -848,6 +848,15 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
    actually collapsed at all without this explicit override. */
 .console-picker-panel[hidden] { display: none; }
 .console-picker-row { cursor: pointer; }
+/* Which package an emulator comes as, at the right of its row in the
+   Emulators tab's list and of the picked one. Same width for all, so
+   they line up as a column. */
+.package-tag { flex: 0 0 auto; width: 4.3rem; box-sizing: border-box; text-align: center;
+  padding: 0.32rem 0; font-size: 0.72rem; line-height: 1; border-radius: 5px;
+  font-weight: 700; color: #fff; background: var(--package); }
+.package-tag.flathub { --package: #2563c9; }
+.package-tag.appimage { --package: #1f7a45; }
+.package-tag.tarball { --package: #a8480f; }
 /* .apps-grid-list, not .boxed-list -- .boxed-list's own "a" rule
    (background/padding, meant for its plain <a> rows elsewhere on this
    page) is a class+type selector, higher specificity than a single
@@ -1265,10 +1274,11 @@ PAGE_TAIL = """</main>
   var btn = document.getElementById("selfsteam-dark-toggle");
   var enable = function () { DarkReader.enable({brightness: 100, contrast: 100, sepia: 0}, {
     invert: [], ignoreImageAnalysis: [],
-    // The kind colours (add cards, poster frames) stay as they are in dark mode.
+    // The kind colours (add cards, poster frames, package labels) stay as they are in dark mode.
     ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
+      + " .package-tag { background: var(--package) !important; color: #fff !important; }"
       + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
   }); btn.innerHTML = SUN_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
   var disable = function () { DarkReader.disable(); btn.innerHTML = MOON_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
@@ -3567,11 +3577,8 @@ def _retroarch_tab_panel_html(state, chosen=None):
 # pattern as the RetroArch tab above -- state prefixed em_ instead of
 # ra_ so the two never collide, same reasoning _RA_STATE_KEYS's own
 # comment already gives for staying clear of the URL tab's q/sgdb_q/etc.
-# em_install_source picks which half of standalone_emulators.EMULATORS
-# populates the dropdown (Flathub vs AppImage) -- both source modes
-# share this exact same rom/bios/keys picker + SGDB search flow, only
-# the auto-install mechanism differs once Create Steam Shortcut is
-# clicked (see _add_standalone_emulator_shortcut).
+# The dropdown lists every package type together; em_install_source only
+# matters as "nextendo", which lists Nextendo's own builds instead.
 _EM_STATE_KEYS = [
     # em_next: "1" while the Nextendo source is picked (beside Flathub
     # and AppImage): only the emulator list and notices differ.
@@ -5169,19 +5176,26 @@ def _em_dlc_picker_section(state):
   </div>"""
 
 
+def _picker_page_link(url, title):
+    """The external link at the right of a dropdown's picked entry. A
+    span, since a link can't sit inside the dropdown's button."""
+    return (f'<span role="link" tabindex="0" class="apps-card-homepage" title="{html.escape(title, quote=True)}" '
+            f'style="margin-left:auto;cursor:pointer;padding:0 0.3rem" '
+            f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(url), quote=True)},\'_blank\',\'noopener\')">'
+            f'{_EXTERNAL_LINK_ICON_SVG}</span>')
+
+
 def _emulator_picker_html(names, current_emulator):
     """Emulators tab's own picker -- same click-to-open dropdown as the
     RA tab's console picker (_console_picker_html), showing each
     emulator's own real icon and its console target(s) as the
     description, instead of a native <select>'s plain-text-only
-    options. names is already filtered to the active Flathub/AppImage
-    install source and sorted by display name (see its own caller)."""
-    def _display_name(name):
-        # display_name overrides the catalog's own (dict-key-unique)
-        # name for what's actually shown -- e.g. "Ryubing (AppImage)"
-        # displays as just "Ryubing" since the AppImage/Flathub toggle
-        # already disambiguates it from the Flathub "Ryubing" entry.
-        return standalone_emulators.EMULATORS.get(name, {}).get("display_name", name)
+    options. names is already filtered and sorted (see its own caller)."""
+    def _package_tag(name):
+        # Also what tells apart two packages shown under the same name
+        # ("Ryubing" and "Ryubing (AppImage)" both display as "Ryubing").
+        label = standalone_emulators.package_label(name)
+        return f'<span class="package-tag {label.lower()}">{label}</span>'
 
     def _row(name):
         icon_url = standalone_emulators.emulator_icon_url(name)
@@ -5190,19 +5204,23 @@ def _emulator_picker_html(names, current_emulator):
       <div class="apps-card console-picker-row" data-value="{html.escape(name)}" onclick="selfsteamEmEmulatorPicked(this)">
         <img class="apps-card-icon" src="{html.escape(icon_url)}" alt="" loading="lazy">
         <div class="apps-card-text">
-          <div class="apps-card-name">{html.escape(_display_name(name))}</div>
+          <div class="apps-card-name">{html.escape(_em_display_name(name))}</div>
           <div class="apps-card-summary">{html.escape(consoles)}</div>
         </div>
-        
+        {_package_tag(name)}
       </div>"""
 
     rows = "".join(_row(n) for n in names)
 
     if current_emulator:
         icon_url = standalone_emulators.emulator_icon_url(current_emulator)
+        page = standalone_emulators.project_page(current_emulator)
+        site = {"flathub.org": "Flathub", "github.com": "GitHub"}.get(urllib.parse.urlparse(page).netloc, "project")
         trigger_inner = f"""
         <img class="apps-card-icon" src="{html.escape(icon_url)}" alt="" loading="lazy">
-        <span class="console-picker-name">{html.escape(_display_name(current_emulator))}</span>"""
+        <span class="console-picker-name">{html.escape(_em_display_name(current_emulator))}</span>
+        {_package_tag(current_emulator)}
+        {_picker_page_link(page, f"Open its {site} page")}"""
     else:
         trigger_inner = '<span class="console-picker-placeholder">Pick your emulator</span>'
 
@@ -5231,18 +5249,12 @@ def _emulators_tab_panel_html(state, chosen=None):
     needs_keys = bool(entry and entry.get("needs_keys"))
     needs_firmware = bool(entry and entry.get("needs_firmware"))
 
-    # If the previously-picked emulator doesn't belong to whichever
-    # install source is now active (e.g. toggled from Flathub to
-    # AppImage), it's simply not a valid option in this dropdown --
-    # shows "Pick your emulator" instead of a stale/wrong selection.
-    # "<emulator> - <consoles>" as one plain-text label -- native
     # Sorted by emulator name -- unlike the RA tab's own "console - core"
     # picker (retroarch_cores.CONSOLES), where console is the meaningful
     # grouping, this tab's own label is "EmulatorName - Console", so
     # alphabetical-by-emulator is what the user actually asked for here.
     # The Nextendo source lists only Nextendo's own builds, whatever their
-    # install type, and the other sources never list them.
-    # Nextendo is a third install source beside Flathub and AppImage;
+    # install type, and the main list never has them.
     # em_next marks it (kept so older links still land there).
     next_tab = bool(state.get("em_next")) or install_source == "nextendo"
     if not standalone_emulators.NEXTENDO_ENABLED:
@@ -5257,9 +5269,9 @@ def _emulators_tab_panel_html(state, chosen=None):
         names = list(standalone_emulators.NEXT_EMULATORS)
     else:
         names = sorted(
-            (n for n in standalone_emulators.picker_emulator_names(install_source)
+            (n for n in standalone_emulators.picker_emulator_names()
              if n not in standalone_emulators.NEXT_EMULATORS),
-            key=lambda n: n.lower(),
+            key=lambda n: (_em_display_name(n).lower(), standalone_emulators.package_label(n) != "Flathub"),
         )
     emulator_picker_html = _emulator_picker_html(names, emulator)
     # Keyed on the emulator, not em_next, so a nav that drops em_next
@@ -5275,12 +5287,9 @@ def _emulators_tab_panel_html(state, chosen=None):
     )
 
     def _source_toggle_link(value, text, extra=""):
-        active = "source-label active" if install_source == value else "source-label"
-        # Switching source clears the emulator pick (and anything
-        # downstream of it) rather than leaving a stale selection from
-        # the other list sitting there -- Flathub/AppImage are disjoint
-        # catalogs, so "Cemu (Flathub)" being selected while viewing the
-        # AppImage list would just be wrong, not merely stale.
+        active = "source-label active" if (install_source == "nextendo") == (value == "nextendo") else "source-label"
+        # Switching clears the emulator pick (and anything downstream of
+        # it): the two lists share no emulator.
         href = _em_url(
             "/new", state, em_install_source=value, em_next=("1" if value == "nextendo" else ""), em_emulator="",
             em_romfile="", em_biosfile="", em_bios2file="", em_bios3file="", em_bios4file="",
@@ -5291,15 +5300,12 @@ def _emulators_tab_panel_html(state, chosen=None):
 
     # Same top:0.05rem counter-nudge as the Apps tab's own
     # apps_appimage_tooltip -- see its comment for why.
-    appimage_tooltip_text = "AppImages are downloaded directly from the emulator developer's own GitHub releases."
-    appimage_tooltip = f'<span style="position:relative;top:0.05rem">{_info_tooltip_icon_html(appimage_tooltip_text)}</span>'
     nextendo_tooltip = f'<span style="position:relative;top:0.05rem">{_info_tooltip_icon_html("Nextendo builds of emulators, with their own accounts and online play.")}</span>'
     source_toggle = f"""
     <div class="source-toggle" style="margin-bottom:0.6rem">
-      {_source_toggle_link("flathub", "Flathub")}
-      {_source_toggle_link("binary", "AppImage", appimage_tooltip)}
-      {_source_toggle_link("nextendo", "Nextendo", nextendo_tooltip) if standalone_emulators.NEXTENDO_ENABLED else ""}
-    </div>"""
+      {_source_toggle_link("", "Emulators")}
+      {_source_toggle_link("nextendo", "Nextendo", nextendo_tooltip)}
+    </div>""" if standalone_emulators.NEXTENDO_ENABLED else ""
 
     # bios_slots (xemu so far): more than one required BIOS-type file,
     # rendered as its own picker per slot rather than the single generic
@@ -5420,7 +5426,7 @@ def _emulators_tab_panel_html(state, chosen=None):
             # ("Ryubing"), so say which package; Nextendo builds already
             # carry it in their name.
             if emulator not in standalone_emulators.NEXT_EMULATORS:
-                package = "Flathub" if entry.get("install_type") == "flathub" else "AppImage"
+                package = standalone_emulators.package_label(emulator)
                 if package not in display:
                     display = f"{display} {package}"
             name_default = f"{name_default} ({display})"
@@ -7645,12 +7651,9 @@ def _rd_game_html(state, games, reports):
     if current:
         # Picked: icon and name only, like the Emulators tab's picker.
         trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
-        # RL's page for it, on the right (a span: links can't sit in a button).
-        rl = f"https://recomplauncher.com/game/{current['id']}"
         trigger += deck(current)
-        trigger += (f'<span role="link" tabindex="0" class="apps-card-homepage" title="Open its RecompLauncher page" '
-                    f'style="margin-left:auto;cursor:pointer;padding:0 0.3rem" '
-                    f'onclick="event.stopPropagation();window.open({html.escape(json.dumps(rl), quote=True)},\'_blank\',\'noopener\')">{_EXTERNAL_LINK_ICON_SVG}</span>')
+        trigger += _picker_page_link(f"https://recomplauncher.com/game/{current['id']}",
+                                     "Open its RecompLauncher page")
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
@@ -10472,7 +10475,7 @@ class Handler(BaseHTTPRequestHandler):
                 steam_input_enabled=steam_input_enabled,
             )
             _archive_batch_succeeded()
-            # Emulator (and its Flathub/AppImage source), plus the ROM
+            # Emulator (and its Nextendo source, if any), plus the ROM
             # picker's own folder/source, carried forward -- same
             # reasoning as _add_retroarch_shortcut's own carry-forward,
             # everything else genuinely is specific to the one game just
