@@ -7966,6 +7966,7 @@ def _rd_inputs_html(state, app, picked):
 
 def _rd_left_html(state, games, reports, app, picked):
     manual = state.get("rd_kind") == "manual"
+    name_html = ""
     parts = [] if state.get("rd_edit_appid") else [_rd_kind_tabs(state)]
     parts += [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
     ready = False
@@ -8000,18 +8001,19 @@ def _rd_left_html(state, games, reports, app, picked):
     if app:
         # The shortcut is named after the game, not the project.
         name = state.get("rd_edit_name") or _rd_shortcut_name(app)
-        launcher_note = ('<div class="hint-row"><span class="info-icon">i</span>'
-                         '<span>Launcher might not be game mode or controller friendly</span></div>') if manual else ""
-        parts.append(f"""<div class="selfsteam-spacer"></div>
-  {launcher_note}
-  <div class="field-group">
+        name_html = f"""<div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
     <div class="field-with-clear">
       <img class="name-field-icon" src="/vendor/name-field-wand.webp" alt="">
       <input type="text" name="rd_match_name" id="rd-name-field" form="{_ADD_FORM_ID}" value="{html.escape(name, quote=True)}" placeholder="Shortcut name">
       <a href="javascript:void(0)" class="field-clear-btn" title="Clear name" onclick="var f=document.getElementById('rd-name-field'); f.value=''; f.focus()">&#10005;</a>
     </div>
-  </div>""")
+  </div>"""
+    parts.append('<div class="selfsteam-spacer"></div>')
+    if manual:  # always there, also before anything is picked
+        parts.append('<div class="hint-row"><span class="info-icon">i</span>'
+                     '<span>Launcher might not be game mode or controller friendly</span></div>')
+    parts.append(name_html)
     if app and ready:
         label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
