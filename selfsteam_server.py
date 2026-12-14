@@ -7492,12 +7492,14 @@ _RD_CONSOLE_ICONS = {
     "ps1": "playstation-1", "ps2": "playstation-2", "psp": "psp",
     "genesis": "sega-genesis", "saturn": "sega-saturn", "dc": "sega-dreamcast",
     "amiga": "commodore-amiga", "pce": "turbografx-16-pc-engine", "atari2600": "atari-2600",
+    "s32x": "sega-32x", "gg": "sega-game-gear", "vb": "virtual-boy", "cdi": "philips-cdi",
     # Symbol only (cut from the same set's full logos), and PC's own.
     "gc": "gamecube-iso", "switch": "switch-iso", "x360": "x360-iso", "xbox": "xbox-iso",
     "mobile": "android-iso", "pc": "pc", "switch2": "switch2-iso",
     # White monochrome logos (mono-*): shown black in light mode.
     "ps3": "mono-ps3", "ps4": "mono-ps4", "ps5": "mono-ps5", "wii": "mono-wii",
     "wiiu": "mono-wiiu", "vita": "mono-vita", "arcade": "mono-arcade",
+    "xseries": "mono-xbox-series",
 }
 
 
@@ -7511,7 +7513,7 @@ def _rd_icon_img(origin):
     if not icon:
         return '<span class="apps-card-icon" style="background:transparent"></span>'
     slug = _RD_CONSOLE_ICONS[origin]
-    cls = " rd-mono" if slug.startswith("mono-") else " rd-fill" if slug == "pc" else ""
+    cls = " rd-mono" if slug.startswith("mono-") else " rd-fill" if slug in ("pc", "philips-cdi") else ""
     return f'<img class="apps-card-icon{cls}" src="{icon}" alt="" loading="lazy">'
 
 
@@ -8416,7 +8418,7 @@ def render_rnd(params):
 /* Wordmark logos need more width than a square; white ones are shown
    black on the light page (Dark Reader's own css below undoes it). */
 #rd-console-picker .apps-card-icon.rd-mono { filter: invert(1); background: transparent; }
-/* PC's icon is its own square tile: fill the whole box. */
+/* PC's and CD-i's icons are their own square tiles: fill the whole box. */
 #rd-console-picker .apps-card-icon.rd-fill { object-fit: cover; }
 .rd-expected { font-size:0.85rem; padding:6px 10px; border-radius:8px; background:rgba(126,87,194,0.12); border-left:3px solid #7e57c2; margin:4px 0; }
 .rd-place { padding:2px 10px; border-radius:999px; background:rgba(126,87,194,0.15); text-decoration:none; color:inherit; font-size:0.8rem; font-weight:700; }

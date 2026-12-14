@@ -40,6 +40,7 @@ Its author allows free use in projects with a note and a link back to
 the repository, which this is. Logos are trademarks of their owners and
 are used here only to identify each platform.
 
-vendor/console-icons/pc.png was supplied by the SelfSteam author.
+vendor/console-icons/pc.png, mono-xbox-series.png, virtual-boy.png and
+philips-cdi.png were supplied by the SelfSteam author.
 vendor/console-icons/mono-arcade.png (a pixel invader) was drawn for
 SelfSteam from an 11x8 grid.
