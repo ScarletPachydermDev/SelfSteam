@@ -7800,14 +7800,13 @@ def _rd_manual_html(app):
     needs = recomp_manual.needs(app)
     parts = []
     if needs:
-        copies = recomp_manual.copies(app)
+        # Same card as Easy Setup's (_rd_hint).
+        versions = "".join(f"<li><b>{html.escape(c)}</b></li>" for c in recomp_manual.copies(app))
         region = recomp_manual.region_note(app)
-        which = (f'<br>Version: <b>{html.escape(", ".join(copies))}</b>' if copies
-                 else f"<br>{html.escape(region)}" if region
-                 else "<br>RecompLauncher doesn't say which region" if recomp_manual.region_unknown(app) else "")
-        parts.append('<div class="hint-row"><span class="info-icon">i</span>'
-                     f'<span>Files required:<br><b>{html.escape(needs)}</b>{which}'
-                     '<br>Requirement listed on RecompLauncher.</span></div>')
+        foot = (f"{html.escape(region)}<br>" if region else "") + "Requirement listed on RecompLauncher."
+        parts.append('<div class="rd-hint"><span class="rd-hint-i">i</span><div>Needs:'
+                     f'<ul class="rd-hint-list"><li><b>{html.escape(needs)}</b></li>{versions}</ul>'
+                     f'<div class="rd-hint-help">{foot}</div></div></div>')
     start = ""
     if recomps.installed_tag(app):
         found = recomp_manual.candidates(app, recomps.install_dir(app))
@@ -8001,7 +8000,10 @@ def _rd_left_html(state, games, reports, app, picked):
     if app:
         # The shortcut is named after the game, not the project.
         name = state.get("rd_edit_name") or _rd_shortcut_name(app)
+        launcher_note = ('<div class="hint-row"><span class="info-icon">i</span>'
+                         '<span>Launcher might not be game mode or controller friendly</span></div>') if manual else ""
         parts.append(f"""<div class="selfsteam-spacer"></div>
+  {launcher_note}
   <div class="field-group">
     <label class="field-label" for="rd-name-field">Name</label>
     <div class="field-with-clear">
@@ -8010,9 +8012,6 @@ def _rd_left_html(state, games, reports, app, picked):
       <a href="javascript:void(0)" class="field-clear-btn" title="Clear name" onclick="var f=document.getElementById('rd-name-field'); f.value=''; f.focus()">&#10005;</a>
     </div>
   </div>""")
-        if manual:
-            parts.append('<div class="hint-row"><span class="info-icon">i</span>'
-                         '<span>Launcher might not be game mode or controller friendly</span></div>')
     if app and ready:
         label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'

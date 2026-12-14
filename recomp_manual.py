@@ -7,8 +7,7 @@ Functions:
   is_manual(app) -- one of these, with a Linux build this machine can run.
   games() -- the list for the Recomps page, like recomps.easy_setup_games.
   needs(app) -- the game files it needs, in a few words, or "".
-  copies(app), region_note(app), region_unknown(app) -- which copy fits, as
-    far as RecompLauncher says.
+  copies(app), region_note(app) -- which copy fits, when RecompLauncher says.
   install(app, step) -- downloads and unpacks the release, returns its folder.
   candidates(app, dest) -- files that could start the game, best first.
   automatic(found) -- the one to use when it clearly stands out, else None.
@@ -93,12 +92,6 @@ def region_note(app):
         return ""
     text = re.sub(r"\s+", " ", app.get("player_note") or "").strip()
     return next((x for x in re.split(r"(?<=[^.\s]{3}[.!])\s+(?=[A-Z])", text) if _REGION.search(x)), "")
-
-
-def region_unknown(app):
-    """A console game whose region nothing shown here tells."""
-    return (app.get("origin") not in ("pc", "mobile", "arcade", "other") and not app.get("copy_ids")
-            and not _REGION.search(needs(app)) and not region_note(app))
 
 
 def _elf_program(path):
