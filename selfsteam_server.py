@@ -7840,7 +7840,7 @@ def _rd_hint(app, item):
         notes.append("SS can try to work out build with .iso, .bin/.cue or compressed file.")
     if item.get("by_selfsteam"):  # an input SS adds itself: nothing to attribute
         return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
-    foot = "Requirement listed on RecompLauncher."
+    foot = "Requirement listed by recomp developer."
     if notes:
         foot += "<br>" + " ".join(notes)
     body = f'<div>{body}<div class="rd-hint-help">{foot}</div></div>'
