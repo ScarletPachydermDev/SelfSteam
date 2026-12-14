@@ -13,8 +13,7 @@ import subprocess
 import sys
 from urllib.parse import urlparse
 
-import browser_launcher
-import edge_launcher
+import helium
 import host_exec
 import retroarch_cores
 import sgdb_client as sgdb
@@ -394,10 +393,8 @@ GRID_FILENAMES = {
 
 # Google gates youtube.com/tv's D-pad-friendly "leanback" interface to
 # requests that look like they're coming from a TV/console app, redirecting
-# regular desktop browsers back to the normal site. Spoofing Edge's whole
-# user-agent works because each shortcut gets its own dedicated Edge
-# instance anyway -- there's no other traffic in that process that a
-# TV-flavored UA could mess up. UA string matches the one used by
+# regular desktop browsers back to the normal site. Only that shortcut
+# gets the TV user agent. UA string matches the one used by
 # github.com/angeloanan/youtube-tv-browser, a maintained extension doing
 # the same spoof.
 YOUTUBE_TV_URL = "https://www.youtube.com/tv"
@@ -407,62 +404,20 @@ YOUTUBE_TV_USER_AGENT = (
 )
 
 
-def build_browser_launch_args(url, couch_mode, browser_app_id=None):
-    """The real argv for launching browser_app_id in kiosk mode against
-    url -- factored out of register_steam_shortcut so a caller that
-    needs to resolve/validate this BEFORE queuing a shortcut (the URL
-    tab's own /add handler, so a browser that needs installing -- or
-    fails to install/launch-build -- is caught right at Create time
-    instead of silently deferring to the next "Save Changes and Restart
-    Steam" commit) can reuse the exact same dispatch logic.
-
-    browser_app_id picks which installed Flatpak browser the shortcut
-    launches -- None or Edge's own id keeps using edge_launcher.py
-    (proven, has its own extra first-run/onboarding suppression beyond
-    plain kiosk flags); anything else goes through browser_launcher.py,
-    which only covers browsers confirmed to actually work in kiosk mode
-    (see its own docstring) rather than guessing flags for an untested
-    one."""
+def build_browser_launch_args(url, couch_mode):
+    """argv that opens url fullscreen in Helium. couch_mode: YouTube's TV
+    interface instead, which only answers to a TV's user agent."""
     if couch_mode:
-        url = YOUTUBE_TV_URL
-
-    if not browser_app_id or browser_app_id == edge_launcher.FLATPAK_APP_ID:
-        edge_exe, edge_prefix_args = edge_launcher.find_edge()
-        # No --profile-directory/--user-data-dir: use Edge's own default
-        # profile, shared with the user's regular Edge browsing, so
-        # logins already saved there (Netflix, Disney+, etc.) just work
-        # without a separate sign-in per shortcut.
-        args = [
-            edge_exe,
-            *edge_prefix_args,
-            f"--app={url}",
-            "--kiosk",
-            "--start-fullscreen",
-            "--hide-scrollbars",
-            "--no-first-run",
-            "--no-default-browser-check",
-        ]
-        if couch_mode:
-            # LaunchOptions is stored/parsed as one shell-like string,
-            # and the TV user-agent has spaces/parens/semicolons in it --
-            # unquoted, it gets word-split into several bogus arguments
-            # (confirmed: Edge then fails to start at all, so Steam's
-            # Play button just resets with nothing visibly happening).
-            args.append(shlex.quote(f"--user-agent={YOUTUBE_TV_USER_AGENT}"))
-        return args
-
-    # Already shell-quoted where needed -- browser_launcher.py owns that
-    # decision since it knows which element (if any) needs it per
-    # browser family, unlike here.
-    return browser_launcher.kiosk_launch_args(browser_app_id, url, couch_mode, YOUTUBE_TV_USER_AGENT)
+        return helium.launch_args(YOUTUBE_TV_URL, YOUTUBE_TV_USER_AGENT)
+    return helium.launch_args(url)
 
 
-def register_steam_shortcut(name, url, asset_paths, user_id=None, couch_mode=False, browser_app_id=None,
+def register_steam_shortcut(name, url, asset_paths, user_id=None, couch_mode=False,
                              launch_args=None, steam_input_enabled=None):
     """Copy fetched assets into Steam's grid folder and add/update a
     non-Steam shortcut entry in shortcuts.vdf. Returns the appid.
 
-    launch_args bypasses url/browser_app_id/build_browser_launch_args
+    launch_args bypasses url/build_browser_launch_args
     entirely when given -- an already-built, already-quoted argv (e.g.
     from retroarch_cores.launch_args, or the URL tab's own /add handler
     calling build_browser_launch_args itself ahead of time) for
@@ -477,7 +432,7 @@ def register_steam_shortcut(name, url, asset_paths, user_id=None, couch_mode=Fal
     own docstring. Currently only preflight-enabled shortcuts ever pass
     this (preflight needs Steam Input ON to tell same-model controllers
     apart -- see Preflight's own README)."""
-    browser_args = launch_args if launch_args is not None else build_browser_launch_args(url, couch_mode, browser_app_id)
+    browser_args = launch_args if launch_args is not None else build_browser_launch_args(url, couch_mode)
 
     userdata_dir = steam_paths.find_userdata_dir(user_id)
     grid_dir = os.path.join(userdata_dir, "config", "grid")
@@ -708,7 +663,7 @@ def _field(entry, *names):
 def _extract_launch_url(launch_options):
     """Pulls the target URL back out of a shortcut's own LaunchOptions
     string -- Chromium-family shortcuts carry it as --app=<url>;
-    Firefox-family ones (see browser_launcher.py) have no --app=
+    Firefox ones (made before every site opened in Helium) have no --app=
     equivalent, so it's just the last bare http(s) token instead."""
     try:
         tokens = shlex.split(launch_options)
@@ -1118,8 +1073,6 @@ def main():
             return
         except steam_paths.SteamNotFoundError as e:
             print(f"\n! Steam not found ({e}), falling back to test .desktop entry")
-        except edge_launcher.EdgeNotFoundError as e:
-            print(f"\n! {e}\nFalling back to test .desktop entry")
 
     icon_path = paths.get("icon") or paths.get("grid_vertical")
     register_test_desktop_entry(match["name"], slug, args.url, icon_path)

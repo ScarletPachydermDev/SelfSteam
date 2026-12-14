@@ -877,12 +877,12 @@ def install_bios(bios_src_path):
 def launch_args(console, romfile):
     """argv for launching `console`'s core against romfile, already
     shell-quoted where needed -- same "ready to ' '.join() into
-    LaunchOptions" contract as browser_launcher.kiosk_launch_args.
+    LaunchOptions" contract as helium.launch_args.
     ROM filenames routinely have spaces/parens in them ("Chrono Trigger
     (USA).sfc"), and LaunchOptions is stored/parsed as one shell-like
     string, so both the core path and the ROM path need quoting or they
     silently word-split into bogus arguments -- same footgun already
-    documented in browser_launcher.py's own user-agent handling."""
+    documented in helium.launch_args."""
     flatpak = host_exec.which("flatpak")
     core = core_path(console)
     if not flatpak or not core:

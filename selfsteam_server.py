@@ -19,17 +19,8 @@ always shown). Styling mirrors the GTK desktop app's own MainWindow
 isn't importable here -- it requires libadwaita at module level, not
 available for this headless server's native Python on the host.
 
-Browser picker note: a small curated list of Flathub browsers
-(browser_catalog.py), not whatever happens to already be installed --
-a machine with zero Flatpak browsers had nothing to offer at all under
-the old "detect installed ones" approach. Installed on demand (the
-same way Apps/Emulators-tab entries are) the moment a shortcut using
-it is actually created. Each browser's own real kiosk-mode launch
-syntax is resolved via create_webapp.build_browser_launch_args, which
-dispatches to edge_launcher.py (Edge's own extra first-run/onboarding
-suppression) or browser_launcher.py (everything else confirmed working
-in kiosk mode -- see its own docstring, including Opera's different-
-from-Chromium flag recipe).
+Browser note: every site opens in Helium (helium.py), downloaded when the
+first shortcut is created.
 """
 import html
 import http.cookies
@@ -47,13 +38,13 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import auth
-import browser_catalog
 import config
 import create_webapp
 import appimage_apps
 import flatpak_bundle_apps
 import flatpark_browse
 import flathub_browse
+import helium
 import host_exec
 import maintenance
 import pending_queue
@@ -85,7 +76,7 @@ import steam_paths
 #   _state_qs/_ra_qs/_em_qs -- state dict -> query string.
 #   _ra_url/_em_url -- state dict -> a full /new URL for that tab.
 #   _ra_state_from_params/_em_state_from_params -- request params -> a tab's own state dict.
-#   _default_browser/_browser_select_html -- the browser-picker dropdown.
+#   _url_browser_html -- the URL tab's Helium card and its DRM checkbox.
 #
 # URL tab:
 #   _url_tab_panel_html -- the tab's own left-column form.
@@ -811,12 +802,11 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .apps-card-extras { flex: 0 0 auto; display: flex; align-items: center; gap: 0.5rem; margin-right: 0.5rem; }
 .apps-card-homepage { display: inline-flex; color: var(--text-dim); }
 .apps-card-shortcut-check { display: inline-flex; }
-/* URL tab's own curated browser picker -- same .apps-card row markup
-   as the Apps tab (see _url_browser_picker_html), just stacked as a
-   plain vertical list instead of a grid, plus a real native radio
-   circle (not a whole-card click) in .apps-card-extras. */
-.browser-list { display: flex; flex-direction: column; gap: 0.4rem; }
-.browser-row input[type=radio] { width: 18px; height: 18px; flex: 0 0 auto; cursor: pointer; }
+/* URL tab: Helium's DRM checkbox. */
+.drm-choice { display: flex; align-items: flex-start; gap: 0.6rem; margin-top: 0.7rem; font-size: 0.9rem; cursor: pointer; }
+.drm-choice input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0.1rem 0 0; cursor: pointer; }
+.drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
+.drm-choice a { color: var(--accent); }
 /* RA tab's own console picker -- a dropdown (click trigger, pick from
    an opened panel) rather than a whole-card click, but each row inside
    the panel is the same .apps-card markup as the Apps/URL-tab pickers
@@ -1491,33 +1481,16 @@ window.addEventListener("pagehide", function () {
   if (window.selfsteamCancelCreate) window.selfsteamCancelCreate();
 });
 
+function selfsteamSetDrm(box) {
+  fetch("/url/drm", {method: "POST", body: new URLSearchParams({on: box.checked ? "1" : ""})}).then(function (r) {
+    if (!r.ok) throw 0;
+  }).catch(function () { box.checked = !box.checked; });
+}
+
 function selfsteamShowCreating(form) {
   var button = document.getElementById("selfsteam-add-button");
   if (!button) return;
   button.disabled = true;
-  // URL tab's own browser radios live outside this form (form="..."
-  // association, same as the artwork radios) -- form.querySelector
-  // only searches real DOM descendants, so this needs a page-wide
-  // lookup instead. Reads whichever radio is ACTUALLY checked right
-  // now, not a server-rendered default frozen at page-render time --
-  // the user may have picked a different browser client-side since.
-  // Only actually relevant to a genuine URL-tab submission -- every
-  // tab's own panel (including the URL tab's browser picker) stays in
-  // the DOM at all times regardless of which one is visible (CSS
-  // :target-driven, not conditional rendering), so a checked radio
-  // there is real and page-wide-queryable even while creating an
-  // Emulators/Apps-tab shortcut. Confirmed live: without the
-  // form.dataset.emulator/appName guard below, an unrelated Eden
-  // shortcut's own Create click showed "Downloading Google Chrome" --
-  // Chrome's own radio (unrelated, just first/default-checked in the
-  // URL tab's own always-present markup) happened to satisfy this
-  // branch purely because it matched :checked somewhere on the page.
-  // data-ra closes the same hole for the RetroArch tab, whose form sets
-  // neither of the other two and so still showed a browser's name while
-  // really fetching RetroArch and a core.
-  var browserRadio = (!form.dataset.emulator && !form.dataset.appName && !form.dataset.ra)
-    ? document.querySelector('input[name="browser"]:checked')
-    : null;
   if (form.dataset.decompress) {
     // First, ahead of data-installing: Create unpacks archives before it
     // downloads anything, so leading with "Downloading" showed the
@@ -1541,8 +1514,6 @@ function selfsteamShowCreating(form) {
   } else if (form.dataset.nszConvert) {
     button.innerHTML = "Converting NSZ to NSP" + '<span class="spinner"></span>';
 
-  } else if (browserRadio && !browserRadio.dataset.installed) {
-    button.innerHTML = "Downloading " + browserRadio.dataset.name + '<span class="spinner"></span>';
   } else if (form.dataset.appName && !form.dataset.installed) {
     button.innerHTML = "Installing " + form.dataset.appName + '<span class="spinner"></span>';
   } else {
@@ -2459,12 +2430,10 @@ def render(body, page_title="Add Steam Shortcut", show_back=True, extra_head="",
     return (head + body + tail).encode()
 
 
-def _hidden_state_fields(query, couch_mode, browser, ra_state=None, em_state=None):
+def _hidden_state_fields(query, couch_mode, ra_state=None, em_state=None):
     fields = f'<input type="hidden" name="q" value="{html.escape(query)}">'
     if couch_mode:
         fields += '<input type="hidden" name="couch_mode" value="1">'
-    if browser:
-        fields += f'<input type="hidden" name="browser" value="{html.escape(browser)}">'
     # Carries any in-progress RetroArch/Emulators pick across a URL-tab-
     # only navigation like a search submit -- without this, every normal
     # URL tab action (typing a URL and hitting Search, picking a
@@ -2490,12 +2459,10 @@ def _ra_hidden_fields(state):
     )
 
 
-def _state_qs(query, couch_mode, browser, ra_state=None, em_state=None, **extra):
+def _state_qs(query, couch_mode, ra_state=None, em_state=None, **extra):
     qs = f"q={urllib.parse.quote(query)}"
     if couch_mode:
         qs += "&couch_mode=1"
-    if browser:
-        qs += f"&browser={urllib.parse.quote(browser)}"
     for key, value in extra.items():
         if value:
             qs += f"&{key}={urllib.parse.quote(str(value))}"
@@ -2513,76 +2480,35 @@ def _state_qs(query, couch_mode, browser, ra_state=None, em_state=None, **extra)
     return qs
 
 
-def _default_browser(browser_param):
-    # Explicit param (threaded through the current request) wins; failing
-    # that, whatever browser was used for the last shortcut actually
-    # created (config.py, shared with the desktop app's own config.json
-    # but under a server-only key); failing that, just the first curated
-    # browser so a radio is always pre-selected rather than none at all.
-    if browser_param:
-        return browser_param
-    remembered = config.get_last_browser()
-    if remembered:
-        return remembered
-    return browser_catalog.ALL_BROWSERS[0]["app_id"]
-
-
-def _url_browser_picker_html(selected_browser):
-    """The URL tab's curated Flathub browser list -- same apps-card
-    markup/classes as the Apps tab (icon, name) per the explicit design
-    ask, just rendered as a vertical list instead of a grid, with a
-    real native radio circle (not a whole-card click) at the right of
-    each row so exactly one is always the actual submitted value. Only
-    Opera shows a description -- see browser_catalog.OPERA's own
-    docstring for why it's the one with something distinctive to say."""
-    installed_ids = standalone_emulators.installed_flathub_app_ids()
-    default = _default_browser(selected_browser)
-
-    def _row(entry, show_summary=False):
-        app_id = entry["app_id"]
-        radio_id = "browser-" + re.sub(r"[^a-zA-Z0-9]+", "-", app_id).strip("-").lower()
-        checked = " checked" if app_id == default else ""
-        already_installed = app_id in installed_ids
-        check_html = (
-            f'<span class="apps-card-shortcut-check" title="Already installed">{_CHECK_ICON_SVG}</span>'
-            if already_installed else ""
-        )
-        homepage = f"https://flathub.org/apps/{app_id}"
-        summary_html = (
-            f'<div class="apps-card-summary" style="white-space:normal">{html.escape(entry["summary"])}</div>'
-            if show_summary else ""
-        )
-        return f"""
-    <div class="apps-card browser-row">
-      <label class="apps-card-link" for="{radio_id}">
-        <img class="apps-card-icon" src="{html.escape(entry['icon'])}" alt="" loading="lazy">
-        <div class="apps-card-text">
-          <div class="apps-card-name">{html.escape(entry['name'])}</div>
-          {summary_html}
-        </div>
-      </label>
-      <div class="apps-card-extras">
-        {check_html}
-        <a class="apps-card-homepage" href="{html.escape(homepage)}" target="_blank" rel="noopener" title="Open its Flathub page">{_EXTERNAL_LINK_ICON_SVG}</a>
-        <input type="radio" name="browser" id="{radio_id}" value="{html.escape(app_id)}" form="{_ADD_FORM_ID}"
-               data-name="{html.escape(entry['name'])}" data-installed="{"1" if already_installed else ""}"{checked}>
-      </div>
-    </div>"""
-
-    rows = "".join(_row(entry) for entry in browser_catalog.BROWSERS)
-    opera_row = _row(browser_catalog.OPERA, show_summary=True)
-    tooltip = "SelfSteam installs it from Flathub automatically when the shortcut is created."
+def _url_browser_html():
+    """The URL tab's browser: always Helium, with the DRM question. The
+    answer is saved on the click and applied when a shortcut is created."""
+    check = (f'<span class="apps-card-shortcut-check" title="Already installed">{_CHECK_ICON_SVG}</span>'
+             if helium.installed() else "")
+    checked = " checked" if config.get_helium_drm() else ""
     return f"""
   <div class="field-group">
-    <label class="field-label">Browsers with Widevine {_info_tooltip_icon_html(tooltip)}</label>
-    <div class="browser-list">
-      {rows}
-      {opera_row}
+    <label class="field-label">Opens in {_info_tooltip_icon_html("Downloaded when the first shortcut is created. Logins are shared by all your sites.")}</label>
+    <div class="apps-card">
+      <div class="apps-card-link">
+        <img class="apps-card-icon" src="{helium.ICON}" alt="" loading="lazy">
+        <div class="apps-card-text"><div class="apps-card-name">{helium.NAME}</div></div>
+      </div>
+      <div class="apps-card-extras">
+        {check}
+        <a class="apps-card-homepage" href="{helium.HOMEPAGE}" target="_blank" rel="noopener" title="Open its GitHub page">{_EXTERNAL_LINK_ICON_SVG}</a>
+      </div>
     </div>
+    <label class="drm-choice">
+      <input type="checkbox" autocomplete="off"{checked} onchange="selfsteamSetDrm(this)">
+      <span>Allow DRM, for Netflix, Disney+, Spotify and similar
+        <small>Downloads Google's Widevine. By ticking this you accept <a href="https://policies.google.com/terms" target="_blank" rel="noopener">Google's terms</a>
+        and <a href="https://helium.computer/terms" target="_blank" rel="noopener">Helium's</a>. Applies to all your sites.</small></span>
+    </label>
   </div>"""
 
 
-def _url_tab_panel_html(query="", couch_mode=False, browser="", chosen=None, name_reset_href="/", ra_state=None, em_state=None):
+def _url_tab_panel_html(query="", couch_mode=False, chosen=None, name_reset_href="/", ra_state=None, em_state=None):
     resolved = service_resolver.resolve(query) if query else None
 
     # Couch Mode only makes sense for the plain youtube.com site --
@@ -2668,7 +2594,7 @@ def _url_tab_panel_html(query="", couch_mode=False, browser="", chosen=None, nam
   </div>
   {couch_row}
   {hint}
-  {_url_browser_picker_html(browser)}
+  {_url_browser_html()}
   <div class="selfsteam-spacer"></div>
   {name_field}"""
 
@@ -5960,7 +5886,7 @@ def _display_name(query, sgdb_q):
     return resolved.name.lower() if resolved and resolved.name else ""
 
 
-def _sgdb_search_bar_html(query, couch_mode, browser, sgdb_q, ra_state=None, em_state=None, has_matches=False):
+def _sgdb_search_bar_html(query, couch_mode, sgdb_q, ra_state=None, em_state=None, has_matches=False):
     # Always-visible override search (matches the design handoff's
     # column-2 "SGDB search" pill) rather than the earlier magnifying-
     # glass reveal -- lets a user search SteamGridDB directly,
@@ -5972,7 +5898,7 @@ def _sgdb_search_bar_html(query, couch_mode, browser, sgdb_q, ra_state=None, em_
     # touched -- same behavior planned for the Apps/RetroArch/Emulators
     # tabs once they're built out, not just the URL tab.
     display_term = _display_name(query, sgdb_q)
-    clear_href = f"/search?{_state_qs(query, couch_mode, browser, ra_state, em_state)}"
+    clear_href = f"/search?{_state_qs(query, couch_mode, ra_state, em_state)}"
     # Disabled until the URL/service field has actually resolved to
     # something real -- same reasoning as the RA/Emulators tabs' own
     # search bars being disabled with no ROM picked yet (see
@@ -5984,7 +5910,7 @@ def _sgdb_search_bar_html(query, couch_mode, browser, sgdb_q, ra_state=None, em_
     disabled = "" if (has_matches and sgdb.has_api_key()) else " disabled"
     return f"""
 <form action="/search" method="get">
-  {_hidden_state_fields(query, couch_mode, browser, ra_state, em_state)}
+  {_hidden_state_fields(query, couch_mode, ra_state, em_state)}
   <div class="search-field-row">
     <div class="field-with-clear">
       <input type="text" name="sgdb_q" value="{html.escape(display_term)}" placeholder="SGDB search"{disabled}>
@@ -5996,7 +5922,7 @@ def _sgdb_search_bar_html(query, couch_mode, browser, sgdb_q, ra_state=None, em_
 """
 
 
-def _match_list_html(query, couch_mode, browser, sgdb_q, matches, match_index, ra_state=None, em_state=None):
+def _match_list_html(query, couch_mode, sgdb_q, matches, match_index, ra_state=None, em_state=None):
     # Plain <a href>, not radio+submit-button (a radio selection alone
     # doesn't submit anything by itself, which read as "artwork doesn't
     # change when I pick a different match") -- but routed through
@@ -6008,7 +5934,7 @@ def _match_list_html(query, couch_mode, browser, sgdb_q, matches, match_index, r
     # Name field, back in the left column, follows the picked match's
     # own name instead).
     rows = []
-    qs = _state_qs(query, couch_mode, browser, ra_state, em_state, sgdb_q=sgdb_q)
+    qs = _state_qs(query, couch_mode, ra_state, em_state, sgdb_q=sgdb_q)
     for i, m in enumerate(matches):
         selected = " selected" if i == match_index else ""
         rows.append(
@@ -6017,14 +5943,14 @@ def _match_list_html(query, couch_mode, browser, sgdb_q, matches, match_index, r
     return f'<div class="boxed-list">{"".join(rows)}</div>'
 
 
-def _middle_column_html(query, couch_mode, browser, sgdb_q, matches, match_index, extra_class="", ra_state=None, em_state=None):
+def _middle_column_html(query, couch_mode, sgdb_q, matches, match_index, extra_class="", ra_state=None, em_state=None):
     # Same no-key placeholder guard as _em_middle_column_html's own.
     if not sgdb.has_api_key():
         matches = []
-    list_html = _match_list_html(query, couch_mode, browser, sgdb_q, matches, match_index, ra_state, em_state) if matches else _placeholder_matches_html()
+    list_html = _match_list_html(query, couch_mode, sgdb_q, matches, match_index, ra_state, em_state) if matches else _placeholder_matches_html()
     return f"""
 <div class="card {extra_class}" id="selfsteam-url-middle">
-  {_sgdb_search_bar_html(query, couch_mode, browser, sgdb_q, ra_state, em_state, has_matches=bool(matches))}
+  {_sgdb_search_bar_html(query, couch_mode, sgdb_q, ra_state, em_state, has_matches=bool(matches))}
   <div class="field-group" style="flex:1;min-height:0">
     <h2>SGDB matches</h2>
     {list_html}
@@ -6318,7 +6244,7 @@ def _artwork_picker_html(candidates_by_category, prefix=""):
     return "".join(sections)
 
 
-def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None, match_index=0,
+def render_page(query="", couch_mode=False, sgdb_q="", matches=None, match_index=0,
                  candidates_by_category=None, resolved_url=None, chosen=None,
                  url_edit_appid="", url_edit_name="", url_loading=False,
                  ra_state=None, ra_candidates_by_category=None, ra_chosen=None, ra_matches=None, ra_loading=False,
@@ -6580,7 +6506,8 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         # was typed, not just whatever the server last rendered) is
         # what's submitted, without needing to nest it inside this form.
         add_form = f"""
-<form id="{_ADD_FORM_ID}" action="/add" method="post" onsubmit="selfsteamShowCreating(this)">
+<form id="{_ADD_FORM_ID}" action="/add" method="post" onsubmit="selfsteamShowCreating(this)"
+      data-installing="{"" if helium.installed() else helium.NAME}">
   <input type="hidden" name="query" value="{html.escape(query)}">
   <input type="hidden" name="resolved_url" value="{html.escape(resolved_url or '')}">
   <input type="hidden" name="url_edit_appid" value="{html.escape(url_edit_appid)}">
@@ -6612,7 +6539,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
     # search box's own clear button already has, not a literal empty
     # field (there's no way to distinguish "explicitly cleared" from
     # "never touched" without JS to track that).
-    name_reset_href = f"/search?{_state_qs(query, couch_mode, browser, ra_state, em_state, sgdb_q=sgdb_q)}&match_index={match_index}"
+    name_reset_href = f"/search?{_state_qs(query, couch_mode, ra_state, em_state, sgdb_q=sgdb_q)}&match_index={match_index}"
 
     left = f"""
 <div class="card">
@@ -6623,7 +6550,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
       <form action="/search" method="get" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0">
         {_ra_hidden_fields(ra_state)}
         {_ra_hidden_fields(em_state)}
-        {_url_tab_panel_html(query, couch_mode, browser, chosen, name_reset_href, ra_state, em_state)}
+        {_url_tab_panel_html(query, couch_mode, chosen, name_reset_href, ra_state, em_state)}
       </form>
     </div>
     <div class="tab-panel tab-panel-apps" id="selfsteam-apps-tab-panel">
@@ -6702,15 +6629,15 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         # /search GET handler) -- its own absence is what triggers this
         # branch in the first place.
         refresh_url = "/search?" + _state_qs(
-            query, couch_mode, browser, ra_state, em_state,
+            query, couch_mode, ra_state, em_state,
             sgdb_q=sgdb_q, url_loading_ack="1", match_index=match_index or None,
             url_edit_appid=url_edit_appid or None, url_edit_name=url_edit_name or None,
         )
         extra_head = f'<meta http-equiv="refresh" content="0;url={html.escape(refresh_url)}">'
-        middle_url = _middle_column_html(query, couch_mode, browser, sgdb_q, [], match_index, extra_class="middle-panel-url", ra_state=ra_state, em_state=em_state)
+        middle_url = _middle_column_html(query, couch_mode, sgdb_q, [], match_index, extra_class="middle-panel-url", ra_state=ra_state, em_state=em_state)
         right_url = f'<div class="card artwork-card right-panel-url" id="selfsteam-url-right">{_ra_loading_artwork_html()}</div>'
     else:
-        middle_url = _middle_column_html(query, couch_mode, browser, sgdb_q, matches, match_index, extra_class="middle-panel-url", ra_state=ra_state, em_state=em_state)
+        middle_url = _middle_column_html(query, couch_mode, sgdb_q, matches, match_index, extra_class="middle-panel-url", ra_state=ra_state, em_state=em_state)
         right_url = f'<div class="card artwork-card right-panel-url" id="selfsteam-url-right">{_artwork_picker_html(candidates_by_category)}</div>'
     right_ra = f'<div class="card artwork-card right-panel-retroarch" id="selfsteam-ra-right">{ra_right_content}</div>'
     right_em = f'<div class="card artwork-card right-panel-emulators" id="selfsteam-em-right">{em_right_content}</div>'
@@ -6984,7 +6911,7 @@ def _run_commit_in_background(items, label):
             else:
                 create_webapp.register_steam_shortcut(
                     item["name"], item["url"], item["asset_paths"],
-                    couch_mode=item["couch_mode"], browser_app_id=item.get("browser_app_id"),
+                    couch_mode=item["couch_mode"],
                     launch_args=item.get("launch_args"),
                     steam_input_enabled=item.get("steam_input_enabled"),
                 )
@@ -9656,7 +9583,6 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/search":
             query = (params.get("q") or [""])[0].strip()
             couch_mode = bool(params.get("couch_mode"))
-            browser = (params.get("browser") or [""])[0]
             sgdb_q = (params.get("sgdb_q") or [""])[0].strip()
             match_index = int((params.get("match_index") or ["0"])[0])
             # Every normal URL tab interaction (Search, picking a match,
@@ -9678,7 +9604,7 @@ class Handler(BaseHTTPRequestHandler):
             url_edit_name = (params.get("url_edit_name") or [""])[0]
             if not query:
                 self._send_html(render_page(
-                    browser=browser, ra_state=ra_state, em_state=em_state,
+                    ra_state=ra_state, em_state=em_state,
                     url_edit_appid=url_edit_appid, url_edit_name=url_edit_name,
                 ))
                 return
@@ -9695,7 +9621,7 @@ class Handler(BaseHTTPRequestHandler):
             # the real work below on the follow-up request.
             if not params.get("url_loading_ack"):
                 self._send_html(render_page(
-                    query, couch_mode, browser, sgdb_q, match_index=match_index,
+                    query, couch_mode, sgdb_q, match_index=match_index,
                     ra_state=ra_state, em_state=em_state, url_loading=True,
                     url_edit_appid=url_edit_appid, url_edit_name=url_edit_name,
                 ))
@@ -9712,7 +9638,7 @@ class Handler(BaseHTTPRequestHandler):
             resolved = service_resolver.resolve(query)
             if not resolved.url:
                 self._send_html(render_page(
-                    query, couch_mode, browser, ra_state=ra_state, em_state=em_state,
+                    query, couch_mode, ra_state=ra_state, em_state=em_state,
                     url_edit_appid=url_edit_appid, url_edit_name=url_edit_name,
                 ))
                 return
@@ -9725,7 +9651,7 @@ class Handler(BaseHTTPRequestHandler):
             match_index = min(match_index, len(matches) - 1)
             candidates = _fetch_candidates(matches[match_index]["id"])
             self._send_html(render_page(
-                query, couch_mode, browser, sgdb_q, matches, match_index,
+                query, couch_mode, sgdb_q, matches, match_index,
                 candidates, resolved.url, chosen=matches[match_index],
                 ra_state=ra_state, em_state=em_state,
                 url_edit_appid=url_edit_appid, url_edit_name=url_edit_name,
@@ -9787,6 +9713,14 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length).decode()
         params = urllib.parse.parse_qs(body)
+
+        if parsed.path == "/url/drm":
+            if not self._is_authenticated():
+                self._redirect("/login")
+                return
+            config.set_helium_drm((params.get("on") or [""])[0] == "1")
+            self._send_json({"ok": True})
+            return
 
         if parsed.path == "/recomps/setting":
             if not self._is_authenticated():
@@ -10067,35 +10001,20 @@ class Handler(BaseHTTPRequestHandler):
         # round-trip on every Add.
         match_name = (params.get("match_name") or [""])[0] or create_webapp.clean_shortcut_name(query)
         url = (params.get("resolved_url") or [""])[0]
-        browser = (params.get("browser") or [""])[0]
-        if browser:
-            config.set_last_browser(browser)
 
         if not url:
             self._send_html(render_done(match_name, ok=False, error="couldn't resolve a URL for this shortcut, please search again"))
             return
 
         try:
-            # Installing the browser itself is a one-time cost (same
-            # deliberate tradeoff as every other tab's own "install if
-            # needed, then proceed" shape) -- a curated browser picked
-            # here may not be installed yet at all (unlike the old
-            # dropdown, which only ever listed already-installed ones),
-            # so this has to happen before Create can succeed, not
-            # deferred to the next "Save Changes and Restart Steam"
-            # commit the way a plain browser_app_id passthrough used to.
-            if browser and not standalone_emulators.flathub_app_id_installed(browser):
-                standalone_emulators.install_flathub_app_id(browser)
-
-            # Resolved here (not left to register_steam_shortcut's own
-            # launch_args=None fallback at commit time) so a browser
-            # that fails to install, or has no real kiosk-mode support
-            # (edge_launcher.EdgeNotFoundError / browser_launcher.
-            # UnsupportedBrowserError), surfaces right here at Create
-            # time instead of silently failing the next Steam-restart
-            # commit -- same "resolve now, not later" reasoning as
-            # standalone_emulators.launch_args's own callers.
-            launch_args = create_webapp.build_browser_launch_args(url, couch_mode, browser or None)
+            # Here and not at the Steam restart, so a failed download
+            # shows up on Create. The first one takes a while.
+            _set_install_step("Checking Helium" if helium.installed() else "Downloading Helium")
+            helium.update()
+            _set_install_step("Setting up Helium")
+            helium.prepare(config.get_helium_drm())
+            _set_install_step("")
+            launch_args = create_webapp.build_browser_launch_args(url, couch_mode)
 
             # Downloading/saving artwork doesn't touch Steam or
             # shortcuts.vdf at all, so it doesn't need a maintenance
@@ -11155,6 +11074,8 @@ def main():
     _install_code_screen()
     threading.Thread(target=_watch_for_update_and_restart, daemon=True).start()
     threading.Thread(target=_check_preflight_update_on_selfsteam_version_change, daemon=True).start()
+    if helium.installed():
+        threading.Thread(target=helium.update, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"SelfSteam listening on http://0.0.0.0:{PORT}/")
     server.serve_forever()

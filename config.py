@@ -29,7 +29,7 @@ _OLD_CONFIG_DIRS = [
 #   _migrate_old_config() -- copies an old gridge/steam-webapp-creator config dir forward once.
 #   load() / save(**updates) -- read/merge-write the whole config.json.
 #   get_sgdb_api_key() / set_sgdb_api_key(key) / clear_sgdb_api_key() -- the SGDB key setting.
-#   get_last_browser() / set_last_browser(app_id) -- the last-used browser setting.
+#   get_helium_drm() / set_helium_drm(on) -- whether URL tab sites may use DRM.
 def _migrate_old_config():
     if os.path.exists(CONFIG_DIR):
         return
@@ -109,12 +109,13 @@ def clear_sgdb_api_key():
             json.dump(data, f, indent=2)
 
 
-def get_last_browser():
-    return load().get("server_last_browser")
+def get_helium_drm():
+    """Whether the user agreed to DRM (Widevine) for the URL tab's sites."""
+    return bool(load().get("helium_drm"))
 
 
-def set_last_browser(app_id):
-    save(server_last_browser=app_id)
+def set_helium_drm(on):
+    save(helium_drm=bool(on))
 
 
 def get_last_seen_selfsteam_version():
