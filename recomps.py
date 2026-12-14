@@ -11,6 +11,7 @@ Linux builds run natively, Windows-only builds through Proton (Steam's
 own, set per shortcut). A prepare step runs only for Linux builds so far.
 """
 import fnmatch
+import gzip
 import disc_images
 import subprocess
 import json
@@ -67,18 +68,72 @@ _refreshing = False
 #   shortcut_parts(app, install_dir, rom) -- (target, start_dir, launch_options).
 
 
-def _fetch_catalog():
-    req = urllib.request.Request(CATALOG_URL, headers=_UA)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        data = json.load(resp)
-    if not isinstance(data.get("apps"), list):
-        raise RuntimeError("Recomp catalog has no app list")
-    os.makedirs(os.path.dirname(_CACHE_FILE), exist_ok=True)
-    tmp = _CACHE_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data, f)
-    os.replace(tmp, _CACHE_FILE)
+_catalog_lock = threading.Lock()
+_scores_lock = threading.Lock()
+
+
+def _download_json(url, cache_file, pick):
+    """Downloads url's JSON, keeps pick(data) in cache_file and returns it.
+    Asks only for what changed since the cached copy: when nothing did,
+    the site answers so in a few bytes and the cached copy is returned."""
+    tag_file = cache_file + ".tag"
+    headers = {**_UA, "Accept-Encoding": "gzip"}
+    cached = None
+    try:
+        with open(cache_file) as f:
+            cached = json.load(f)
+        with open(tag_file) as f:
+            headers.update(json.load(f))
+    except (OSError, ValueError):
+        pass
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as resp:
+            raw = resp.read()
+            if resp.headers.get("Content-Encoding") == "gzip":
+                raw = gzip.decompress(raw)
+            tags = {ask: resp.headers[got] for ask, got in
+                    (("If-None-Match", "ETag"), ("If-Modified-Since", "Last-Modified")) if resp.headers.get(got)}
+    except urllib.error.HTTPError as e:
+        if e.code != 304 or cached is None:
+            raise
+        os.utime(cache_file)  # checked just now
+        return cached
+    data = pick(json.loads(raw))
+    os.makedirs(os.path.dirname(cache_file), exist_ok=True)
+    # The tag goes first and comes back last, so it never outlives its copy.
+    if os.path.exists(tag_file):
+        os.remove(tag_file)
+    for path, content in ((cache_file, data), (tag_file, tags)):
+        with open(path + ".tmp", "w") as f:
+            json.dump(content, f)
+        os.replace(path + ".tmp", path)
     return data
+
+
+def _fetch_catalog():
+    def pick(data):
+        if not isinstance(data.get("apps"), list):
+            raise RuntimeError("Recomp catalog has no app list")
+        return data
+    with _catalog_lock:
+        return _download_json(CATALOG_URL, _CACHE_FILE, pick)
+
+
+def refresh(wait=6):
+    """Brings the catalog and the player reports up to date, for when the
+    page is opened. Waits that many seconds at most: on a slow connection,
+    or with the site down, the page shows the cached copy."""
+    def run(fetch):
+        try:
+            fetch()
+        except Exception as e:  # noqa: BLE001 -- the cached copy stays in use
+            print(f"Recomp list refresh failed: {e}", flush=True)
+    threads = [threading.Thread(target=run, args=(f,), daemon=True) for f in (_fetch_catalog, _fetch_scores)]
+    for t in threads:
+        t.start()
+    end = time.time() + wait
+    for t in threads:
+        t.join(max(0, end - time.time()))
 
 
 def _refresh_in_background():
@@ -102,9 +157,9 @@ def _refresh_in_background():
 
 
 def catalog():
-    """Every app in the catalog. A cached copy answers at once; when it
-    is over an hour old a fresh one is fetched in the background for the
-    next visit. Only the very first visit waits for the download."""
+    """Every app in the catalog, from the cached copy. Opening the page
+    brings that up to date (refresh); when it is over an hour old anyway
+    (the page left open), a fresh one is fetched in the background."""
     try:
         age = time.time() - os.path.getmtime(_CACHE_FILE)
         with open(_CACHE_FILE) as f:
@@ -123,17 +178,12 @@ _scores_refreshing = False
 
 
 def _fetch_scores():
-    req = urllib.request.Request(SCORES_URL, headers=_UA)
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        data = json.load(resp)
-    if not isinstance(data.get("pc"), dict):
-        raise RuntimeError("Player reports have no pc list")
-    os.makedirs(os.path.dirname(_SCORES_FILE), exist_ok=True)
-    tmp = _SCORES_FILE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(data["pc"], f)
-    os.replace(tmp, _SCORES_FILE)
-    return data["pc"]
+    def pick(data):
+        if not isinstance(data.get("pc"), dict):
+            raise RuntimeError("Player reports have no pc list")
+        return data["pc"]
+    with _scores_lock:
+        return _download_json(SCORES_URL, _SCORES_FILE, pick)
 
 
 def scores():

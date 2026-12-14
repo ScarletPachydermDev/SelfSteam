@@ -8357,6 +8357,8 @@ function selfsteamRdCreate(button) {
 
 def render_rnd(params):
     state = _rd_state(params)
+    if not any(k.startswith(("rd_", "inp_")) for k in params):
+        recomps.refresh()  # just opened, nothing picked yet
     try:
         app = recomps.find(state["rd_game"]) if state.get("rd_game") else None
         manual = bool(app) and recomp_manual.is_manual(app)
@@ -9466,6 +9468,9 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 requested_page = int(apps_state.get("apps_page") or 1)
                 browser = _apps_browser(apps_state.get("apps_source"))
+                if browser is flatpark_browse and not any(
+                        apps_state.get(k) for k in ("apps_category", "apps_page", "apps_search_q", "apps_app_id")):
+                    flatpark_browse.refresh()  # just opened
                 try:
                     if apps_state.get("apps_search_q"):
                         fetch_page = lambda p: browser.search_apps(apps_state.get("apps_search_q"), p)

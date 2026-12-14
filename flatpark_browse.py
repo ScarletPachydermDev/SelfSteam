@@ -60,22 +60,42 @@ def _install_counts():
         return {}
 
 
-def _apps():
+def _fetch():
+    """Downloads the catalog. Raises RuntimeError, the one already loaded
+    untouched, when that fails."""
     with _lock:
-        if _catalog["apps"] and time.time() - _catalog["at"] < _CATALOG_SECONDS:
-            return _catalog["apps"]
         try:
             raw = json.loads(_get("/search-index.json"))
             # Extensions only run inside another app: no shortcut to make.
             apps = [a for a in raw if a.get("id") and a.get("section") != "extensions"]
         except (AttributeError, TypeError, ValueError, OSError) as e:
-            if _catalog["apps"]:
-                return _catalog["apps"]
             raise RuntimeError(f"Flatpark catalog failed: {e}") from e
         counts = _install_counts()
         apps.sort(key=lambda a: (-counts.get(a["id"], 0), (a.get("name") or "").lower()))
         _catalog.update(at=time.time(), apps=apps)
-        return apps
+
+
+def refresh(wait=6):
+    """Brings the catalog up to date, for when Flatpark is opened. Waits
+    that many seconds at most, then the one already loaded is shown."""
+    def run():
+        try:
+            _fetch()
+        except RuntimeError as e:
+            print(e, flush=True)
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(wait)
+
+
+def _apps():
+    """The loaded catalog. Over an hour old (the page left open), a fresh
+    one is fetched in the background for the next request."""
+    if not _catalog["apps"]:
+        _fetch()
+    elif time.time() - _catalog["at"] > _CATALOG_SECONDS and not _lock.locked():
+        refresh(wait=0)
+    return _catalog["apps"]
 
 
 def _page(apps, page):
