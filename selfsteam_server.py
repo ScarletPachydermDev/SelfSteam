@@ -42,6 +42,7 @@ import subprocess
 import threading
 import tempfile
 import time
+import unicodedata
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -158,6 +159,11 @@ _SEARCH_ICON_SVG = (
 # text's own colour.
 _STEAM_DECK_ICON_SVG = (
     '<svg width="30" height="15" viewBox="8 20 48 24" fill="currentColor" aria-hidden="true"><path d="M51 24 L50.75 23.3 Q50.45 23 50 23 49.6 23 49.3 23.3 49 23.6 49 24 49 24.45 49.3 24.7 49.6 25 50 25 L50.75 24.7 51 24 M12 20 L52 20 Q56 20 56 24 L56 36 Q56 44 48 44 L16 44 Q8 44 8 36 L8 24 Q8 20 12 20 M12.95 30.7 Q11 30.7 11 32.65 L11 34.75 Q11 36.7 12.95 36.7 L15.05 36.7 Q17 36.7 17 34.75 L17 32.65 Q17 30.7 15.05 30.7 L12.95 30.7 M13 23 L13 25 11 25 11 27 13 27 13 29 15 29 15 27 17 27 17 25 15 25 15 23 13 23 M21 23 Q19 23 19 25 L19 39 Q19 41 21 41 L43 41 Q45 41 45 39 L45 25 Q45 23 43 23 L21 23 M49 26 L48.75 25.3 Q48.45 25 48 25 47.6 25 47.3 25.3 47 25.6 47 26 47 26.45 47.3 26.7 L48 27 48.75 26.7 49 26 M48.95 30.7 Q47 30.7 47 32.65 L47 34.75 Q47 36.7 48.95 36.7 L51.05 36.7 Q53 36.7 53 34.75 L53 32.65 Q53 30.7 51.05 30.7 L48.95 30.7 M51 28 L50.75 27.3 Q50.45 27 50 27 49.6 27 49.3 27.3 49 27.6 49 28 49 28.45 49.3 28.7 49.6 29 50 29 L50.75 28.7 51 28 M53 26 L52.75 25.3 Q52.45 25 52 25 51.6 25 51.3 25.3 51 25.6 51 26 51 26.45 51.3 26.7 51.6 27 52 27 L52.75 26.7 53 26"></path></svg>'
+)
+# RecompLauncher's own mark for a game with Easy Setup.
+_EASY_SETUP_ICON_SVG = (
+    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" '
+    'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>'
 )
 # Apps tab: links out to an app's own real homepage (Flathub's own
 # listing, or the AppImage entry's own project page -- see
@@ -1278,6 +1284,7 @@ PAGE_TAIL = """</main>
     ignoreInlineStyle: [".add-card-colour"],
     css: ".add-card-colour { background: var(--c) !important; color: #fff !important; }"
       + " .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25) !important; color: #fff !important; }"
+      + " .rd-easy { background: #34f2e8 !important; color: #04201f !important; }"
       + " .package-tag { background: var(--package) !important; color: #fff !important; }"
       + " #rd-console-picker .apps-card-icon.rd-mono { filter: none !important; }"
   }); btn.innerHTML = SUN_SVG; document.documentElement.classList.remove("ss-dark-pending"); };
@@ -4607,9 +4614,9 @@ def _recomp_hint_html(romfile, consoles, names=()):
         for m in found:
             app = m["app"]
             if recomp_manual.is_manual(app):
-                href = _rd_url({"rd_kind": "manual", "rd_console": app.get("origin") or "other", "rd_game": app["id"]})
+                href = _rd_url({"rd_console": app.get("origin") or "other", "rd_game": app["id"]})
                 links.append(f'<a href="{html.escape(href, quote=True)}">{html.escape(app.get("name") or app["id"])}</a>')
-        text = f'Recomp available (Manual Setup): {", ".join(links)}'
+        text = f'Recomp available (no Easy Setup): {", ".join(links)}'
     else:
         url = recomp_match.launcher_url(found[0]["app"])
         why = "no Easy Setup" if found[0]["kind"] == "manual" else "SS can't set it up yet"
@@ -7474,7 +7481,7 @@ def _reports_html(report):
             + '<div style="font-size:0.75rem;opacity:0.6;margin-top:4px">From RecompLauncher players.</div></div>')
 
 
-_RD_KEYS = ["rd_kind", "rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_match", "rd_resolved", "rd_sgdb_cleared",
+_RD_KEYS = ["rd_console", "rd_game", "rd_hold", "rd_pick", "rd_dir", "rd_source", "rd_sgdb_q", "rd_match", "rd_resolved", "rd_sgdb_cleared",
             "rd_tab", "rd_edit_appid", "rd_edit_name"]
 
 # RecompLauncher console ids to SelfSteam's console icons (same icon set
@@ -7548,6 +7555,13 @@ def _rd_dropdown(dom_id, trigger_inner, rows_html, disabled=False):
     </div>"""
 
 
+def _rd_games():
+    """Every recomp the page lists: the Easy Setup ones ("easy"), and the
+    ones SelfSteam only downloads and starts."""
+    return ([{**g, "easy": True} for g in recomps.easy_setup_games()]
+            + [{**g, "easy": False} for g in recomp_manual.games()])
+
+
 def _rd_console_html(state, games):
     counts = {}
     for g in games:
@@ -7557,7 +7571,7 @@ def _rd_console_html(state, games):
     counts.pop("other", None)
     for origin, n in sorted(counts.items(), key=lambda kv: recomps.CONSOLE_NAMES.get(kv[0], kv[0]).lower()):
         img = _rd_icon_img(origin)
-        href = _rd_url({"rd_kind": state.get("rd_kind"), "rd_console": origin})
+        href = _rd_url({"rd_console": origin})
         rows.append(f"""
       <a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" style="text-decoration:none;color:inherit">
         {img}
@@ -7584,8 +7598,10 @@ def _rd_dot(report):
 def _rd_report_text(report):
     if not report or not report.get("n"):
         return "No reports"
+    # The words in .rd-wide go when the list is narrow.
     n = report["n"]
-    return f'{int(report.get("score") or 0)}% working · {n} report{"" if n == 1 else "s"}'
+    return (f'{int(report.get("score") or 0)}%<span class="rd-wide"> working</span> · '
+            f'{n}<span class="rd-wide"> report{"" if n == 1 else "s"}</span>')
 
 
 _RD_DOTS = {"runs": "🟢", "issues": "🟡", "broken": "🔴"}
@@ -7612,51 +7628,123 @@ def _rd_shortcut_name(app):
     return app.get("game") or app.get("name") or app["id"]
 
 
+def _rd_game_title(g):
+    return g.get("game") or g["name"]
+
+
+def _rd_badges(g):
+    """RecompLauncher's Easy Setup badge and the Steam Deck icon."""
+    easy = (f'<span class="rd-easy">{_EASY_SETUP_ICON_SVG}Easy Setup</span>'
+            if g.get("easy") else "")
+    deck = (f'<span class="rd-deck" role="img" aria-label="Steam Deck compatible" title="Steam Deck compatible">{_STEAM_DECK_ICON_SVG}</span>'
+            if g.get("deck") else "")
+    return f'<span class="rd-badges">{easy}{deck}</span>' if easy or deck else ""
+
+
+def _rd_game_row(g, reports, show_console=False):
+    """One game of the list or the search: the original game's name, the
+    project's (the console before it, in the search), and a last line
+    with the badges and the player reports."""
+    name = _rd_game_title(g)
+    below = [recomps.CONSOLE_NAMES.get(g["origin"], g["origin"].upper())] if show_console else []
+    if g["name"] != name:
+        below.append(g["name"])
+    if g["reason"]:
+        status, full = html.escape(g["reason"]), g["reason"]
+    else:
+        report = reports.get(g["id"])
+        full = re.sub("<[^>]+>", "", _rd_report_text(report))
+        status = f'{_rd_dot(report)}<span>{_rd_report_text(report)}</span>'
+    inner = (f'{_rd_game_img(g)}<div class="apps-card-text">'
+             f'<div class="apps-card-name" title="{html.escape(name, quote=True)}">{html.escape(name)}</div>'
+             + (f'<div class="apps-card-summary">{html.escape(" · ".join(below))}</div>' if below else "") +
+             f'<div class="rd-line">{_rd_badges(g)}<span class="rd-status" title="{html.escape(full, quote=True)}">{status}</span></div></div>')
+    if g["reason"]:
+        # Known not to work here: shown greyed out, not pickable.
+        return f'<div class="apps-card console-picker-row rd-game-row rd-off">{inner}</div>'
+    href = _rd_url({"rd_console": g["origin"], "rd_game": g["id"]})
+    return f'<a class="apps-card console-picker-row rd-game-row" href="{html.escape(href, quote=True)}">{inner}</a>'
+
+
+def _rd_listed(g):
+    return g["reason"] in (None, recomps.NOT_LINUX)
+
+
 def _rd_game_html(state, games, reports):
-    """Same dropdown as the console picker: RL's icon, the project's
-    name, the original game underneath, and the report on the right."""
+    """Same dropdown as the console picker, listed by the game's name."""
     console = state.get("rd_console")
     if not console:
         return _rd_dropdown("rd-game", '<span class="console-picker-placeholder">Pick a console first</span>', "", disabled=True)
-    # Listed by the game's name, with the project's name underneath.
-    title = lambda g: g.get("game") or g["name"]
-    in_console = sorted((g for g in games if g["origin"] == console and g["reason"] in (None, recomps.NOT_LINUX)),
-                        key=lambda g: (title(g).lower(), g["name"].lower()))
-
-    def deck(g):
-        return (f'<span class="rd-deck" role="img" aria-label="Steam Deck compatible" title="Steam Deck compatible">{_STEAM_DECK_ICON_SVG}</span>'
-                if g.get("deck") else "")
-
-    def text(g):
-        sub = g["name"] if g.get("game") and g["name"] != g["game"] else ""
-        return (f'<div class="apps-card-text"><div class="apps-card-name">{html.escape(title(g))}{deck(g)}</div>'
-                + (f'<div class="apps-card-summary">{html.escape(sub)}</div>' if sub else "") + '</div>')
-
-    def status(g):
-        report = reports.get(g["id"])
-        return f'<span class="rd-status">{_rd_dot(report)}{html.escape(_rd_report_text(report))}</span>'
-
-    rows = []
-    for g in in_console:
-        if g["reason"]:
-            # Known not to work here: shown greyed out, not pickable.
-            rows.append(f'<div class="apps-card console-picker-row" style="opacity:0.45;cursor:not-allowed" '
-                        f'title="{html.escape(g["reason"], quote=True)}">{_rd_game_img(g)}{text(g)}'
-                        f'<span class="rd-status">{html.escape(g["reason"])}</span></div>')
-            continue
-        href = _rd_url({"rd_kind": state.get("rd_kind"), "rd_console": console, "rd_game": g["id"]})
-        rows.append(f'<a class="apps-card console-picker-row" href="{html.escape(href, quote=True)}" '
-                    f'style="text-decoration:none;color:inherit">{_rd_game_img(g)}{text(g)}{status(g)}</a>')
+    in_console = sorted((g for g in games if g["origin"] == console and _rd_listed(g)),
+                        key=lambda g: (_rd_game_title(g).lower(), g["name"].lower()))
+    rows = [_rd_game_row(g, reports) for g in in_console]
     current = next((g for g in in_console if g["id"] == state.get("rd_game")), None)
     if current:
-        # Picked: icon and name only, like the Emulators tab's picker.
-        trigger = _rd_game_img(current) + f'<span class="console-picker-name">{html.escape(title(current))}</span>'
-        trigger += deck(current)
+        # Picked: icon, name and badges.
+        trigger = _rd_game_img(current) + (f'<span class="rd-picked"><span class="console-picker-name">'
+                                           f'{html.escape(_rd_game_title(current))}</span>{_rd_badges(current)}</span>')
         trigger += _picker_page_link(f"https://recomplauncher.com/game/{current['id']}",
                                      "Open its RecompLauncher page")
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
+
+
+_RD_SEARCH_MAX = 60
+
+
+def _rd_search_key(text):
+    """Lower case, without accents or punctuation ("Pokemon" finds
+    "Pokémon", "spider man" finds "Spider-Man")."""
+    text = unicodedata.normalize("NFKD", text.replace("'", "").replace("’", ""))
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    return re.sub(r"[^\w]+", " ", text.lower()).strip()
+
+
+def _rd_search_html(query):
+    """Rows for the page's search box, over every console: each word has
+    to be in the game's, the project's or the console's name (or its id:
+    "ps2", "n64", "x360")."""
+    key = _rd_search_key(query)
+    if not key:
+        return ""
+    words = key.split()
+    found = []
+    for g in _rd_games():
+        if not _rd_listed(g):
+            continue
+        title = _rd_search_key(_rd_game_title(g))
+        both = f'{title} {_rd_search_key(g["name"])}'
+        everything = f'{both} {_rd_search_key(recomps.CONSOLE_NAMES.get(g["origin"], ""))} {g["origin"]}'
+        if all(w in everything for w in words):
+            # Best first: named like that, then containing it, then the rest.
+            rank = 0 if title.startswith(key) else 1 if key in both else 2
+            found.append((bool(g["reason"]), rank, title, g))
+    if not found:
+        return f'<div class="rd-search-note">No games found for "{html.escape(query.strip())}"</div>'
+    found.sort(key=lambda f: f[:3])
+    reports = recomps.scores()
+    rows = "".join(_rd_game_row(f[3], reports, show_console=True) for f in found[:_RD_SEARCH_MAX])
+    if len(found) > _RD_SEARCH_MAX:
+        rows += f'<div class="rd-search-note">{len(found) - _RD_SEARCH_MAX} more, type more to narrow it down</div>'
+    return rows
+
+
+def _rd_search_bar_html():
+    """Finds a game without picking its console first. Same row as the
+    SGDB search beside it."""
+    return f"""
+  <div class="console-picker" id="rd-search-picker">
+    <form class="search-field-row" onclick="event.stopPropagation()" onsubmit="selfsteamRdSearch(0); return false">
+      <div class="field-with-clear">
+        <input type="text" id="rd-search-input" placeholder="Search games" autocomplete="off" oninput="selfsteamRdSearch(300)"
+               onfocus="selfsteamRdSearchOpen()" onkeydown="if (event.key === 'Escape') selfsteamRdSearchClose()">
+        <a href="javascript:void(0)" class="field-clear-btn" title="Clear" onclick="selfsteamRdSearchClear()">&#10005;</a>
+      </div>
+      <button type="submit" class="search-submit-btn" title="Search">{_SEARCH_ICON_SVG}</button>
+    </form>
+    <div class="console-picker-panel" id="rd-search-panel" hidden></div>
+  </div>"""
 
 
 def _rd_expected_text(app, item):
@@ -7802,17 +7890,6 @@ def _rd_rl_title():
             _RL_WORDMARK = f.read().strip()
     return (f' from <a class="rd-rl-head" href="https://recomplauncher.com/" target="_blank" rel="noopener" '
             f'title="Open RecompLauncher site">{_RL_WORDMARK}</a>')
-
-
-def _rd_kind_tabs(state):
-    """Easy Setup | Manual Setup. Another game list, so the game goes;
-    the console stays (render_rnd drops it if the other list lacks it)."""
-    links = []
-    for kind, label in (("", "Easy Setup"), ("manual", "Manual Setup")):
-        active = " active" if (state.get("rd_kind") or "") == kind else ""
-        href = _rd_url({"rd_kind": kind, "rd_console": state.get("rd_console")})
-        links.append(f'<a class="source-label{active}" href="{html.escape(href, quote=True)}">{label}</a>')
-    return f'<div class="source-toggle">{"".join(links)}</div>'
 
 
 def _rd_start_html(app, found, picked=None):
@@ -7998,10 +8075,10 @@ def _rd_inputs_html(state, app, picked):
 
 
 def _rd_left_html(state, games, reports, app, picked):
-    manual = state.get("rd_kind") == "manual"
+    manual = bool(app) and recomp_manual.is_manual(app)
     name_html = ""
-    parts = [] if state.get("rd_edit_appid") else [_rd_kind_tabs(state)]
-    parts += [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
+    search_html = "" if state.get("rd_edit_appid") else _rd_search_bar_html()
+    parts = [f'<div class="field-group"><label class="field-label">Console <span class="required-asterisk">*</span></label>{_rd_console_html(state, games)}</div>']
     ready = False
     parts.append(f'<div class="field-group"><label class="field-label">Game <span class="required-asterisk">*</span></label>'
                  f'{_rd_game_html(state, games, reports)}</div>')
@@ -8043,9 +8120,9 @@ def _rd_left_html(state, games, reports, app, picked):
     </div>
   </div>"""
     parts.append('<div class="selfsteam-spacer"></div>')
-    if manual:  # always there, also before anything is picked
+    if manual:
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
-                     '<span>Launcher might not be game mode or controller friendly</span></div>')
+                     '<span>Launcher will ask for game file and might not be game mode or controller friendly</span></div>')
     parts.append(name_html)
     if app and ready:
         label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
@@ -8054,7 +8131,7 @@ def _rd_left_html(state, games, reports, app, picked):
         button = ('<button type="button" id="selfsteam-add-button" disabled style="opacity:0.45;cursor:not-allowed">'
                   'Create Steam Shortcut</button>')
     return f"""
-<div class="card">
+<div class="card">{search_html}
   <div class="rd-left-scroll" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:2px">{"".join(parts)}</div>
   {button}
 </div>"""
@@ -8179,6 +8256,37 @@ function selfsteamRdUploadMany(input) {
   };
   next();
 }
+// Search box at the top: live, like the Apps tab's own. Answers that
+// come back after a newer search are dropped.
+var selfsteamRdSearchTimer = null, selfsteamRdSearchRun = 0;
+function selfsteamRdSearch(wait) {
+  clearTimeout(selfsteamRdSearchTimer);
+  var run = ++selfsteamRdSearchRun;
+  selfsteamRdSearchTimer = setTimeout(function () {
+    var query = document.getElementById("rd-search-input").value;
+    if (!query.trim()) { selfsteamRdSearchClose(); document.getElementById("rd-search-panel").innerHTML = ""; return; }
+    fetch("/recomps/search?q=" + encodeURIComponent(query))
+      .then(function (r) { if (!r.ok) throw new Error("bad status"); return r.json(); })
+      .then(function (result) {
+        var panel = document.getElementById("rd-search-panel");
+        if (run !== selfsteamRdSearchRun || !panel) return;
+        panel.innerHTML = result.html;
+        panel.scrollTop = 0;
+        selfsteamRdSearchOpen();
+      }).catch(function () {});
+  }, wait);
+}
+function selfsteamRdSearchOpen() {
+  var panel = document.getElementById("rd-search-panel");
+  document.querySelectorAll(".console-picker-panel").forEach(function (p) { p.hidden = p !== panel || !panel.innerHTML; });
+}
+function selfsteamRdSearchClose() { document.getElementById("rd-search-panel").hidden = true; }
+function selfsteamRdSearchClear() {
+  var input = document.getElementById("rd-search-input");
+  input.value = "";
+  selfsteamRdSearch(0);
+  input.focus();
+}
 function selfsteamRdToggle(event, id) {
   event.stopPropagation();
   document.querySelectorAll(".console-picker-panel").forEach(function (p) { if (p.id !== id + "-panel") p.hidden = true; });
@@ -8249,10 +8357,8 @@ def render_rnd(params):
     state = _rd_state(params)
     try:
         app = recomps.find(state["rd_game"]) if state.get("rd_game") else None
-        if app:  # links from elsewhere only name the game
-            state["rd_kind"] = "manual" if recomp_manual.is_manual(app) else ""
-        manual = state.get("rd_kind") == "manual"
-        games = recomp_manual.games() if manual else recomps.easy_setup_games()
+        manual = bool(app) and recomp_manual.is_manual(app)
+        games = _rd_games()
     except Exception as e:  # noqa: BLE001 -- shown, the page still loads
         return render(f'<div class="card"><p class="recomp-msg bad">Could not load the RnD list: {html.escape(str(e))}</p></div>',
                       page_title="Add recomp/decomp", title_html=_rd_rl_title(), extra_head=_RECOMP_CSS)
@@ -8267,7 +8373,24 @@ def render_rnd(params):
 
     extra_head = _RECOMP_CSS + _RD_SETTINGS_CSS + """<style>
 .rd-dot { display:inline-block; width:12px; height:12px; border-radius:50%; flex:0 0 12px; margin-right:6px; }
-.rd-status { margin-left:auto; padding-left:12px; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.8rem; opacity:0.85; }
+.rd-status { flex:0 0 auto; margin-left:auto; display:inline-flex; align-items:center; white-space:nowrap; font-size:0.78rem; opacity:0.85; }
+/* A game's row: a long name takes up to two lines and a long project
+   name is cut short; the badges and the reports have their own line. */
+.rd-game-row { color: inherit; text-decoration: none; }
+.rd-off { opacity: 0.45; cursor: not-allowed; }
+.rd-game-row .apps-card-name, #rd-game-picker .console-picker-name {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; }
+.rd-line { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-top: 0.3rem; }
+.rd-picked { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.3rem; }
+.rd-picked .console-picker-name { flex: none; text-align: left; }
+#rd-game-picker .console-picker-trigger { height: auto; }
+.rd-badges { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 0.4rem; }
+.rd-easy { display: inline-flex; align-items: center; gap: 4px; height: 19px; padding: 0 7px; border-radius: 5px;
+  font-weight: 700; font-size: 0.7rem; line-height: 1; white-space: nowrap; background: #34f2e8; color: #04201f; }
+.rd-search-note { padding: 0.6rem 0.8rem; font-size: 0.85rem; color: var(--text-dim); text-align: center; }
+#rd-search-panel { z-index: 30; max-height: 60vh; }
+#rd-game-panel, #rd-search-panel { container-type: inline-size; }
+@container (max-width: 460px) { .rd-wide { display: none; } }
 #rd-console-picker .apps-card-icon { object-fit: contain; }
 .rd-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.6rem; border-radius: 6px; color: inherit; text-decoration: none; font-size: 0.9rem; }
 .rd-row:hover, .rd-row:focus { background: rgba(126,87,194,0.12); }
@@ -8282,7 +8405,7 @@ def render_rnd(params):
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
 @media (max-width: 700px) { .selfsteam-header-title strong:has(.rd-rl-head) { white-space: normal; font-size: 1.15rem; line-height: 1.5; } .selfsteam-header-title .rd-rl-logo { height: 1.2rem; } }
 .rd-rl-head { color: inherit; text-decoration: none; white-space: nowrap; }
-.rd-deck { display: inline-flex; flex: none; vertical-align: -2px; margin-left: 0.5rem; }
+.rd-deck { display: inline-flex; flex: none; }
 #rd-start-slot:empty { display: none; }
 .rd-rl-logo { height: 1.3rem; width: auto; vertical-align: baseline; transform: translateY(0.3rem); } /* its baseline is 23% up from its bottom */
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
@@ -9202,6 +9325,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send_html(render_rnd(params))
             return
 
+        if parsed.path == "/recomps/search":
+            try:
+                rows = _rd_search_html((params.get("q") or [""])[0])
+            except Exception as e:  # noqa: BLE001 -- shown in the results
+                rows = f'<div class="rd-search-note">Could not search: {html.escape(str(e))}</div>'
+            self._send_json({"html": rows})
+            return
         if parsed.path == "/recomps/game":
             # Old links: the game now opens inside the RnD page.
             self._redirect("/recomps?" + urllib.parse.urlencode(
