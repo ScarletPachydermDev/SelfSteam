@@ -803,6 +803,7 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .apps-card-homepage { display: inline-flex; color: var(--text-dim); }
 .apps-card-shortcut-check { display: inline-flex; }
 /* URL tab: Helium's DRM checkbox. */
+.helium-note { font-size: 0.78rem; line-height: 1.3; color: var(--text-dim); text-align: right; }
 .drm-choice { display: flex; align-items: flex-start; gap: 0.6rem; margin-top: 0.7rem; font-size: 0.9rem; cursor: pointer; }
 .drm-choice input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0.1rem 0 0; cursor: pointer; }
 .drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
@@ -2493,6 +2494,7 @@ def _url_browser_html():
         <div class="apps-card-text"><div class="apps-card-name">{helium.NAME}</div></div>
       </div>
       <div class="apps-card-extras">
+        <a class="helium-note" href="https://github.com/ScarletPachydermDev/SelfSteam/tree/master/vendor/helium-gamepad" target="_blank" rel="noopener" title="See its source on GitHub">With SelfSteam's<br>controller extension</a>
         <a class="apps-card-homepage" href="{helium.HOMEPAGE}" target="_blank" rel="noopener" title="Open its GitHub page">{_EXTERNAL_LINK_ICON_SVG}</a>
       </div>
     </div>
