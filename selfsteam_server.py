@@ -2403,7 +2403,8 @@ def _queue_actions_html():
 </div>"""
 
 
-def render(body, page_title="Add Steam Shortcut", show_back=True, extra_head=""):
+def render(body, page_title="Add Steam Shortcut", show_back=True, extra_head="", title_html=""):
+    # title_html: after the title, already HTML (the recomp page's logo).
     # Even when there's no back button (top-level pages), its slot in
     # the header still needs to take up the same space -- an invisible
     # placeholder of the same size, not an empty string, or the title
@@ -2419,7 +2420,7 @@ def render(body, page_title="Add Steam Shortcut", show_back=True, extra_head="")
     head = head.replace("<!--HEART_ICON-->", _HEART_ICON_SVG)
     head = head.replace("<!--QUEUE_ACTIONS-->", _queue_actions_html())
     head = head.replace("<!--STEAM_WARNING-->", _steam_warning_html())
-    head = head.replace("<!--PAGE_TITLE-->", html.escape(page_title))
+    head = head.replace("<!--PAGE_TITLE-->", html.escape(page_title) + title_html)
     # json.dumps for a safe JS string literal (handles the SVG's own
     # quotes) rather than hand-escaping -- these two go inside a JS
     # "..." literal in PAGE_TAIL's <script>, not raw HTML.
@@ -7759,15 +7760,15 @@ def _rd_check_line(ok, message):
 _RL_WORDMARK = None
 
 
-def _rd_rl_header():
-    """Left panel's header: "Recomps from RecompLauncher", with
-    RecompLauncher's own wordmark, linking to their site."""
+def _rd_rl_title():
+    """After the page title: "from RecompLauncher", their own wordmark
+    linking to their site."""
     global _RL_WORDMARK
     if _RL_WORDMARK is None:
         with open(os.path.join(os.path.dirname(__file__), "vendor", "recomplauncher-wordmark.svg")) as f:
             _RL_WORDMARK = f.read().strip()
-    return (f'<a class="rd-rl-head" href="https://recomplauncher.com/" target="_blank" rel="noopener" '
-            f'title="Open RecompLauncher site"><span>Recomps from</span>{_RL_WORDMARK}</a>')
+    return (f' from <a class="rd-rl-head" href="https://recomplauncher.com/" target="_blank" rel="noopener" '
+            f'title="Open RecompLauncher site">{_RL_WORDMARK}</a>')
 
 
 def _rd_kind_tabs(state):
@@ -7797,17 +7798,16 @@ _RD_MAX_STARTS = 12
 
 def _rd_manual_html(app):
     needs = recomp_manual.needs(app)
-    parts = ['<div class="hint-row"><span class="info-icon">i</span>'
-             '<span>Launcher might not be game mode or controller friendly</span></div>']
+    parts = []
     if needs:
         copies = recomp_manual.copies(app)
+        region = recomp_manual.region_note(app)
         which = (f'<br>Version: <b>{html.escape(", ".join(copies))}</b>' if copies
+                 else f"<br>{html.escape(region)}" if region
                  else "<br>RecompLauncher doesn't say which region" if recomp_manual.region_unknown(app) else "")
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
-                     f'<span>Files required:<br><b>{html.escape(needs)}</b>{which}</span></div>')
-    note = recomp_manual.note(app)
-    if note:
-        parts.append(f'<div class="hint-row"><span class="info-icon">i</span><span>{html.escape(note)}</span></div>')
+                     f'<span>Files required:<br><b>{html.escape(needs)}</b>{which}'
+                     '<br>Requirement listed by recomp developer.</span></div>')
     start = ""
     if recomps.installed_tag(app):
         found = recomp_manual.candidates(app, recomps.install_dir(app))
@@ -7815,8 +7815,6 @@ def _rd_manual_html(app):
             start = _rd_start_html(app, found[:_RD_MAX_STARTS], recomp_manual.chosen(app) or recomp_manual.automatic(found))
     parts.append(f'<div id="rd-start-slot">{start}</div>')
     return "".join(parts)
-
-
 
 
 def _rd_hint(app, item):
@@ -8012,6 +8010,9 @@ def _rd_left_html(state, games, reports, app, picked):
       <a href="javascript:void(0)" class="field-clear-btn" title="Clear name" onclick="var f=document.getElementById('rd-name-field'); f.value=''; f.focus()">&#10005;</a>
     </div>
   </div>""")
+        if manual:
+            parts.append('<div class="hint-row"><span class="info-icon">i</span>'
+                         '<span>Launcher might not be game mode or controller friendly</span></div>')
     if app and ready:
         label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
         button = f'<button type="button" id="selfsteam-add-button" onclick="selfsteamRdCreate(this)">{label}</button>'
@@ -8020,7 +8021,6 @@ def _rd_left_html(state, games, reports, app, picked):
                   'Create Steam Shortcut</button>')
     return f"""
 <div class="card">
-  {_rd_rl_header()}
   <div class="rd-left-scroll" style="display:flex;flex-direction:column;gap:0.9rem;flex:1;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;padding:2px">{"".join(parts)}</div>
   {button}
 </div>"""
@@ -8213,7 +8213,7 @@ def render_rnd(params):
         games = recomp_manual.games() if manual else recomps.easy_setup_games()
     except Exception as e:  # noqa: BLE001 -- shown, the page still loads
         return render(f'<div class="card"><p class="recomp-msg bad">Could not load the RnD list: {html.escape(str(e))}</p></div>',
-                      page_title="Add recomp/decomp", extra_head=_RECOMP_CSS)
+                      page_title="Add recomp/decomp", title_html=_rd_rl_title(), extra_head=_RECOMP_CSS)
     reports = recomps.scores()
     if app and not manual and recomps.unsupported_reason(app):
         app = None
@@ -8238,10 +8238,11 @@ def render_rnd(params):
   border-radius: 8px; padding: 0.6rem 0.8rem; color: #33475b; }
 .rd-hint .rd-hint-i { color: #1e88e5; margin-top: 1px; }
 .rd-hint-help { margin-top: 0.3rem; font-size: 0.85rem; }
-.rd-rl-head { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 0.45rem; margin-bottom: 0.25rem; color: #0b1220; text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+@media (max-width: 700px) { .selfsteam-header-title strong:has(.rd-rl-head) { white-space: normal; font-size: 1.15rem; line-height: 1.5; } .selfsteam-header-title .rd-rl-logo { height: 1.2rem; } }
+.rd-rl-head { color: inherit; text-decoration: none; white-space: nowrap; }
 .rd-deck { display: inline-block; background: #1b5e20; color: #fff; border-radius: 6px; padding: 0.1rem 0.45rem; margin-top: 0.2rem; font-size: 0.7rem; font-weight: 700; }
 #rd-start-slot:empty { display: none; }
-.rd-rl-logo { height: 1.05rem; width: auto; transform: translateY(0.243rem); } /* its baseline is 23% up from its bottom */
+.rd-rl-logo { height: 1.3rem; width: auto; vertical-align: baseline; transform: translateY(0.3rem); } /* its baseline is 23% up from its bottom */
 .rd-hint-list { margin: 0.25rem 0 0; padding-left: 1.1rem; }
 .rd-hint-list li { margin: 0.1rem 0; }
 .rd-hint-i { flex: 0 0 20px; width: 20px; height: 20px; border-radius: 50%; border: 2px solid currentColor;
@@ -8290,7 +8291,7 @@ def render_rnd(params):
   <div class="selfsteam-middle">{_rd_middle_html(state, picked, matches, app)}</div>
   <div class="selfsteam-right"><div class="card artwork-card">{right}</div></div>
 </div>{_RD_JS}"""
-    return render(body, page_title="Add recomp/decomp", extra_head=extra_head)
+    return render(body, page_title="Add recomp/decomp", title_html=_rd_rl_title(), extra_head=extra_head)
 
 
 # Create on the other tabs runs in its request: leaving the page sends

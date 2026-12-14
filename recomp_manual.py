@@ -7,8 +7,8 @@ Functions:
   is_manual(app) -- one of these, with a Linux build this machine can run.
   games() -- the list for the Recomps page, like recomps.easy_setup_games.
   needs(app) -- the game files it needs, in a few words, or "".
-  copies(app), note(app), region_unknown(app) -- which copy fits, and
-    what to do, as far as RecompLauncher says.
+  copies(app), region_note(app), region_unknown(app) -- which copy fits, as
+    far as RecompLauncher says.
   install(app, step) -- downloads and unpacks the release, returns its folder.
   candidates(app, dest) -- files that could start the game, best first.
   automatic(found) -- the one to use when it clearly stands out, else None.
@@ -59,6 +59,8 @@ def needs(app):
     if not re.match(r"your own copy of\b", text, re.I):
         text = re.sub(r"^(your\s+)?(own\s+)?", "", text, flags=re.I)
         return text[:1].upper() + text[1:]
+    if "(" in text or _REGION.search(text):
+        return text  # written by someone: says which copy
     game = app.get("game") or ""
     if not game or _key(game) in (_key(app.get("name")), _key((app.get("repo") or "").split("/")[-1])):
         return ""
@@ -84,15 +86,19 @@ def copies(app):
     return out
 
 
-def note(app):
-    """What RecompLauncher tells players to do, or ""."""
-    return re.sub(r"\s+", " ", app.get("player_note") or "").strip()
+def region_note(app):
+    """The sentence of RecompLauncher's note for players that says which
+    region works, when nothing else shown does, or ""."""
+    if app.get("copy_ids") or _REGION.search(needs(app)):
+        return ""
+    text = re.sub(r"\s+", " ", app.get("player_note") or "").strip()
+    return next((x for x in re.split(r"(?<=[^.\s]{3}[.!])\s+(?=[A-Z])", text) if _REGION.search(x)), "")
 
 
 def region_unknown(app):
     """A console game whose region nothing shown here tells."""
     return (app.get("origin") not in ("pc", "mobile", "arcade", "other") and not app.get("copy_ids")
-            and not _REGION.search(f"{needs(app)} {note(app)}"))
+            and not _REGION.search(needs(app)) and not region_note(app))
 
 
 def _elf_program(path):
