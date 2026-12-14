@@ -7807,7 +7807,7 @@ def _rd_manual_html(app):
                  else "<br>RecompLauncher doesn't say which region" if recomp_manual.region_unknown(app) else "")
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
                      f'<span>Files required:<br><b>{html.escape(needs)}</b>{which}'
-                     '<br>Requirement listed by recomp developer.</span></div>')
+                     '<br>Requirement listed on RecompLauncher.</span></div>')
     start = ""
     if recomps.installed_tag(app):
         found = recomp_manual.candidates(app, recomps.install_dir(app))
@@ -7840,7 +7840,7 @@ def _rd_hint(app, item):
         notes.append("SS can try to work out build with .iso, .bin/.cue or compressed file.")
     if item.get("by_selfsteam"):  # an input SS adds itself: nothing to attribute
         return f'<div class="rd-hint"><span class="rd-hint-i">i</span>{body}</div>'
-    foot = "Requirement listed by recomp developer."
+    foot = "Requirement listed on RecompLauncher."
     if notes:
         foot += "<br>" + " ".join(notes)
     body = f'<div>{body}<div class="rd-hint-help">{foot}</div></div>'
