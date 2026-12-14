@@ -62,7 +62,7 @@ _CONTENT_EXTENSIONS = frozenset({
     # Nintendo
     ".z64", ".n64", ".v64", ".nds", ".3ds", ".cia", ".cci", ".cxi",
     ".rvz", ".wbfs", ".gcm", ".gcz", ".wia", ".ciso", ".dol", ".elf",
-    ".wua", ".wud", ".wux", ".rpx", ".nsp", ".xci", ".nsz", ".xcz",
+    ".wua", ".wud", ".wux", ".rpx", ".nsp", ".xci", ".nsz", ".xcz", ".nup",
     # Sony, Microsoft, others
     ".pkg", ".vpk", ".pup", ".xiso", ".xex", ".jag", ".j64", ".rom",
     ".mx1", ".mx2", ".dsk", ".keys",

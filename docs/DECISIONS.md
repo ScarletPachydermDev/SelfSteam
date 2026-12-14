@@ -76,6 +76,7 @@ Emulators tab (`emu_resolution.py`):
 | Play! | PlayStation 2 | 2x |
 | DuckStation | PlayStation 1 | 4x |
 | xemu | Xbox | 2x |
+| xbased | Xbox | 2x |
 | gopher64 | Nintendo 64 | 4x |
 | M64Py | Nintendo 64 | 1440x1080 |
 | Flycast | Dreamcast | 1080 lines |

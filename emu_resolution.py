@@ -192,6 +192,33 @@ def _play():
     return path, read, write
 
 
+def _xbased():
+    """xbased.ini: one option a line, no sections ("scale=2")."""
+    path = os.path.join(_HOME, ".local", "share", "xbased", "xbased.ini")
+
+    def lines():
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                return fh.readlines()
+        except FileNotFoundError:
+            return []
+
+    def is_scale(line):
+        return line.split("=", 1)[0].strip() == "scale"
+
+    def read():
+        return next((line.split("=", 1)[1].strip() for line in lines() if is_scale(line) and "=" in line), None)
+
+    def write(value):
+        kept = [line for line in lines() if not is_scale(line)]
+        if kept and not kept[-1].endswith("\n"):
+            kept[-1] += "\n"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.writelines([*kept, f"scale={value}\n"])
+    return path, read, write
+
+
 # Each row: the setting, its default, the 1080p value, the Deck's.
 #
 # Every key, file and default was read from the emulator's own source,
@@ -221,13 +248,15 @@ SETTINGS = {
                     "Renderer", "resolution_factor", sep="=",
                     extra=(("resolution_factor\\default", "false"),)), "1", "2", "1"),
     "Play!": (_play(), "1", "2", "1"),
+    "xbased": (_xbased(), "1", "2", "1"),
 }
 
 # Apps whose config may be created when it is missing. Play! only writes
 # config.xml once a setting is changed, so it may never exist at all, and
 # it has no first-run setup a partial file could get in the way of: a
-# preference that is not in the file just takes its default.
-CREATE_IF_MISSING = {"Play!"}
+# preference that is not in the file just takes its default. xbased is the
+# same: no first-run setup, and an option not in xbased.ini is its default.
+CREATE_IF_MISSING = {"Play!", "xbased"}
 
 # Settings that have to change with the resolution for it to do anything.
 REQUIRES = {
@@ -270,6 +299,7 @@ _COMMAND_MARKERS = {
     "net.kuribo64.melonDS": "melonDS",
     "org.azahar_emu.Azahar": "Azahar",
     "org.purei.Play": "Play!",
+    "/appimages/xbased/": "xbased",
 }
 
 

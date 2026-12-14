@@ -29,6 +29,8 @@ import urllib.request
 
 _RL_ART = "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/src-tauri/"
 
+_LICHII_ART = "https://raw.githubusercontent.com/zortos293/Lichii/nx2/dist/branding/"
+
 APPS = {
     "com.anthonycaccese.240MP": {
         "name": "240-MP",
@@ -58,15 +60,15 @@ APPS = {
         # Real description, confirmed via the repo's own GitHub
         # "description" field.
         "summary": "Download, install and run apps from GitHub and GitLab releases",
-        "icon": "https://raw.githubusercontent.com/tgeorgiadis/quiver-launcher/main/Assets/quiver-icon.png",
+        "icon": "https://raw.githubusercontent.com/tgeorgiadis/quiver-launcher/main/apps/launcher/public/quiver-icon-96.png",
         "homepage": "https://github.com/tgeorgiadis/quiver-launcher",
         "install_type": "github",
         # releases/latest, not releases?per_page=1: this project ships
         # release candidates as GitHub pre-releases (v3.5.0-rc.1 was
         # newest when this was added), and only /latest leaves those out.
         "release_api": "https://api.github.com/repos/tgeorgiadis/quiver-launcher/releases/latest",
-        # Unversioned name, and an arm64 build sits beside it.
-        "binary_asset_re": re.compile(r"^QuiverLauncher-linux-x64\.AppImage$"),
+        # Versioned name since v4; a .sig sits beside it.
+        "binary_asset_re": re.compile(r"^QuiverLauncher_.*_amd64\.AppImage$"),
     },
     "io.github.domsvoboda.XodusNexus": {
         "name": "Xodus Nexus",
@@ -116,6 +118,37 @@ APPS = {
         "release_api": "https://api.github.com/repos/perjesus111-hub/xjaus/releases/latest",
         # Versioned name; a .zsync and source tarballs sit beside it.
         "binary_asset_re": re.compile(r"^XJAUS-.*-x86_64\.AppImage$"),
+    },
+    "io.github.crazyriddler.xbased": {
+        "name": "xbased",
+        # From the repo's own GitHub "description" field, shortened.
+        "summary": "Original Xbox emulator with a console-like dashboard",
+        "icon": "https://raw.githubusercontent.com/crazyriddler/xbased/main/native/app/win/icon256.png",
+        "homepage": "https://github.com/crazyriddler/xbased",
+        "install_type": "github",
+        "release_api": "https://api.github.com/repos/crazyriddler/xbased/releases/latest",
+        # Versioned name; Windows and Xbox builds sit beside it.
+        "binary_asset_re": re.compile(r"^xbased-.*-x86_64\.AppImage$"),
+        # SteamGridDB has nothing for it yet; the project has an icon.
+        "steam_artwork": {
+            "icon": "https://raw.githubusercontent.com/crazyriddler/xbased/main/native/app/win/icon256.png",
+        },
+    },
+    "io.github.zortos293.Lichii": {
+        "name": "Lichii",
+        "summary": "Experimental Nintendo Switch and Switch 2 emulator",
+        "icon": _LICHII_ART + "lichii_icon.png",
+        "homepage": "https://github.com/zortos293/Lichii",
+        "install_type": "github",
+        # releases/latest leaves out its rolling "nightly" pre-release.
+        "release_api": "https://api.github.com/repos/zortos293/Lichii/releases/latest",
+        # Not the -pgo one beside it: see standalone_emulators' entry.
+        "binary_asset_re": re.compile(r"^lichii-linux-x86_64\.AppImage$"),
+        "steam_artwork": {
+            "grid_vertical": _LICHII_ART + "lichii_vertical_grid.png",
+            "logo": _LICHII_ART + "lichii_logo.png",
+            "icon": _LICHII_ART + "lichii_icon.png",
+        },
     },
 }
 

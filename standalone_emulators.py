@@ -559,6 +559,7 @@ def _switch_keys_dirs():
         # builds' real ~/.local/share/eden/keys at all -- same
         # sandboxed-vs-real split this list already makes for Ryubing.
         _flatpak_data_dir(EDEN_FLATHUB_APP_ID, "eden", "keys"),
+        _xdg_data_dir("lichii", "keys"),
         os.path.join(nextendo_root(), "system"),
         os.path.join(nextendo_citron_root(), "keys"),
     ]
@@ -919,6 +920,10 @@ SWITCH_DLC_UPDATE_EMULATORS = {"Ryubing", "Ryubing (AppImage)", "Ryubing Canary 
 # The Nextendo tab's whole emulator list; the Emulators tab hides these.
 NEXTENDO_CITRON_NAME = "Nextendo Citron"
 NEXT_EMULATORS = (NEXTENDO_NAME, NEXTENDO_CITRON_NAME)
+
+# An Eden fork that also runs Switch 2 games. Same command line, config
+# file layout and external content folders as Eden, under its own name.
+LICHII_NAME = "Lichii"
 
 
 def nextendo_root():
@@ -1355,7 +1360,7 @@ def switch_registered_dlc_and_updates(entry, title_id_base_hex):
 # itself -- no per-file JSON metadata needed the way dlc.json/
 # updates.json are for Ryubing, just getting the real file into a
 # directory Eden already knows to scan.
-EDEN_DLC_UPDATE_EMULATORS = set(EDEN_EMULATORS) | {EDEN_FLATHUB_NAME, NEXTENDO_CITRON_NAME}
+EDEN_DLC_UPDATE_EMULATORS = set(EDEN_EMULATORS) | {EDEN_FLATHUB_NAME, NEXTENDO_CITRON_NAME, LICHII_NAME}
 
 
 def _eden_config_path(name=None):
@@ -1365,6 +1370,8 @@ def _eden_config_path(name=None):
     # reads its own ~/.var/app/<app-id>/config/eden instead -- the same
     # Flathub-vs-AppImage split _switch_games_dir already makes for
     # Ryubing. Defaults to the unsandboxed path when no name is given.
+    if name == LICHII_NAME:
+        return _xdg_config_dir("lichii", "qt-config.ini")
     entry = EMULATORS.get(name or "", {})
     if entry.get("install_type") == "flathub":
         return _flatpak_config_dir(entry["app_id"], "eden", "qt-config.ini")
@@ -1515,6 +1522,82 @@ def eden_external_content_files():
     return [os.path.join(target_dir, name) for name in os.listdir(target_dir) if os.path.isfile(os.path.join(target_dir, name))]
 
 
+# Steam's virtual gamepad, as SDL names it: the same for every controller
+# Steam Input handles.
+_STEAM_PAD = "engine:sdl,port:0,guid:03000000de280000ff11000001000000"
+
+# Player 1 on that pad, by button position (Switch A is the right one),
+# in the form Lichii itself saves a mapping.
+_LICHII_PLAYER_1 = {
+    "button_a": "button:1", "button_b": "button:0", "button_x": "button:3", "button_y": "button:2",
+    "button_lstick": "button:9", "button_rstick": "button:10",
+    "button_l": "button:4", "button_r": "button:5",
+    "button_zl": "axis:2,threshold:0.500000,invert:+",
+    "button_zr": "axis:5,threshold:0.500000,invert:+",
+    "button_plus": "button:7", "button_minus": "button:6", "button_home": "button:8",
+    "button_dleft": "hat:0,direction:left", "button_dup": "hat:0,direction:up",
+    "button_dright": "hat:0,direction:right", "button_ddown": "hat:0,direction:down",
+    "lstick": "axis_x:0,axis_y:1,offset_x:0.000000,offset_y:0.000000,invert_x:+,invert_y:+,deadzone:0.150000",
+    "rstick": "axis_x:3,axis_y:4,offset_x:0.000000,offset_y:0.000000,invert_x:+,invert_y:+,deadzone:0.150000",
+}
+
+
+def _lichii_bootstrap_config(entry):
+    """Lets a game start with no Lichii window in the way, and with the
+    controller working. Only fills in what was never set:
+
+    - its first start offers to import Eden's (or another fork's) data,
+      and waits for an answer. A "fresh" file in lichii.migration is how
+      it records "Start fresh" (its common/fs/profile_migration.cpp).
+    - its update prompt opens over the game; Create updates it instead.
+    - its default input is the keyboard, and Preflight cannot set it up.
+
+    A partial qt-config.ini is fine: it fills the rest with defaults."""
+    state_dir = _xdg_data_dir("lichii.migration")
+    if not any(os.path.exists(os.path.join(state_dir, f)) for f in ("complete", "pending", "journal", "fresh")):
+        os.makedirs(state_dir, exist_ok=True)
+        with open(os.path.join(state_dir, "fresh"), "w"):
+            pass
+
+    path = _eden_config_path(LICHII_NAME)
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        # The folder list install_eden_dlc_and_updates adds to.
+        lines = ["[UI]", "Paths\\external_content_dirs\\size=0"]
+    before = list(lines)
+
+    def is_set(key):
+        return f"{key}\\default=false" in lines
+
+    def put(section, values):
+        stale = {k for key in values for k in (key, f"{key}\\default")}
+        lines[:] = [line for line in lines if line.split("=", 1)[0] not in stale]
+        if section not in lines:
+            lines.append(section)
+        at = lines.index(section) + 1
+        lines[at:at] = [line for key, value in values.items()
+                        for line in (f"{key}\\default=false", f"{key}={value}")]
+
+    if not is_set("check_for_updates"):
+        put("[UI]", {"check_for_updates": "false"})
+    if not any(is_set(f"player_0_{name}") for name in _LICHII_PLAYER_1):
+        put("[Controls]", {f"player_0_{name}": f'"{_STEAM_PAD},{value}"'
+                           for name, value in _LICHII_PLAYER_1.items()})
+    if lines != before or not os.path.isfile(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+
+
+def keys_required(name, romfile):
+    """Whether this game needs keys. A .nup (Lichii's own format) holds a
+    game's files already unpacked, so it does not."""
+    entry = EMULATORS.get(name)
+    return bool(entry and entry.get("needs_keys")) and not (romfile or "").lower().endswith(".nup")
+
+
 def _azahar_args(romfile):
     # -f/--fullscreen plus a bare positional romfile -- both confirmed
     # real via Azahar's own source (src/citra_qt/citra_qt.cpp's
@@ -1590,6 +1673,13 @@ def _xemu_args(romfile):
     # here unlike most other emulators -- this is a QEMU fork, and
     # that's QEMU's own CLI style, not something xemu simplified away.
     return ["-full-screen", "-dvd_path", shlex.quote(romfile)]
+
+
+def _xbased_args(romfile):
+    # With a disc image it starts the game, not its dashboard, and needs
+    # no setup or BIOS first. fullscreen=1 is the same name=value line its
+    # xbased.ini takes, the command line's winning (its win_main.c).
+    return ["fullscreen=1", shlex.quote(romfile)]
 
 
 def _melonds_args(romfile):
@@ -3634,6 +3724,38 @@ EMULATORS = {
         "install_bios_slot": install_vita3k_firmware,
         "args": _vita3k_args,
     },
+    "xbased": {
+        "install_type": "binary",
+        # Versioned name; Windows and Xbox builds sit beside it.
+        "release_api": "https://api.github.com/repos/crazyriddler/xbased/releases?per_page=1",
+        "binary_asset_re": re.compile(r"^xbased-[\d.]+-x86_64\.AppImage$"),
+        "consoles": "Original Xbox",
+        # It reimplements the Xbox kernel itself: no BIOS, MCPX ROM or
+        # hard disk image, per its README.
+        "needs_bios": False,
+        "needs_keys": False,
+        "needs_firmware": False,
+        "args": _xbased_args,
+    },
+    LICHII_NAME: {
+        "install_type": "binary",
+        # releases/latest leaves out its rolling "nightly" pre-release.
+        "release_api": "https://api.github.com/repos/zortos293/Lichii/releases/latest",
+        # Not the -pgo one beside it: its own release workflow found that
+        # one no faster in Mario Kart World.
+        "binary_asset_re": re.compile(r"^lichii-linux-x86_64\.AppImage$"),
+        "consoles": "Nintendo Switch / Switch 2",
+        "needs_bios": False,
+        "needs_keys": True,
+        "needs_firmware": False,
+        "args": _eden_args,
+        "keys_installed": _switch_keys_installed,
+        "install_keys": _switch_install_keys,
+        "keys_tooltip": "Pick prod.keys -- if title.keys is sitting in the same folder, it'll be picked up automatically too. Not needed for a .nup game.",
+        "bootstrap_config": _lichii_bootstrap_config,
+        # Its own update prompt is turned off (_lichii_bootstrap_config).
+        "update_on_create": True,
+    },
     "Xenia Canary (AppImage)": {
         "install_type": "binary",
         # Official xenia-canary-releases only ships Linux as a
@@ -3774,9 +3896,9 @@ def picker_emulator_names(install_type):
 # project under a different CPU-target/channel name, so they
 # deliberately share one slug rather than needing a separate icon per
 # variant.
-# Every emulator on the Emulators tab: Preflight has a backend for each
-# one (its own BACKENDS table, checked against its repo 2026-10-02).
-PREFLIGHT_EMULATORS = frozenset(EMULATORS)
+# Preflight has a backend for each emulator (its own BACKENDS table,
+# checked against its repo 2026-10-02), except these.
+PREFLIGHT_EMULATORS = frozenset(EMULATORS) - {"xbased", LICHII_NAME}
 
 EMULATOR_ICON_SLUGS = {
     "Dolphin": "dolphin",
@@ -3808,6 +3930,8 @@ EMULATOR_ICON_SLUGS = {
     "Ryubing Canary (AppImage)": "ryujinx",
     "Vita3K": "vita3k",
     "Xenia Canary (AppImage)": "xenia",
+    "xbased": "xbased",
+    LICHII_NAME: "lichii",
 }
 
 
@@ -3915,6 +4039,11 @@ def _ensure_flathub_remote(flatpak):
 _INSTALL_ATTEMPTS = 3
 
 
+def _as_release_list(reply):
+    # A releases/latest address answers with the one release, not a list.
+    return [reply] if isinstance(reply, dict) else reply
+
+
 def install_binary(name):
     """Resolves the latest release fresh from the emulator's own release
     API (same idea as retroarch_cores.py pulling cores from libretro's
@@ -3939,7 +4068,7 @@ def install_binary(name):
     for _attempt in range(1, _INSTALL_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:
-                releases = json.load(resp)
+                releases = _as_release_list(json.load(resp))
             break
         except (urllib.error.URLError, OSError) as e:
             last_meta_error = e
@@ -4004,7 +4133,7 @@ def _release_id(release, asset):
 
 def binary_update_available(name):
     """True when an entry marked update_on_create has a newer release than
-    the one installed. Nextendo's builds refuse to run once a newer one
+    the one installed. Lichii's own update prompt is off, and Nextendo's builds refuse to run once a newer one
     is out (they send you to their download page instead), so those are
     brought up to date at Create. A failed check counts as no update: an
     offline Create still works with what is installed."""
@@ -4014,7 +4143,7 @@ def binary_update_available(name):
     try:
         req = urllib.request.Request(entry["release_api"], headers={"User-Agent": "SelfSteam"})
         with urllib.request.urlopen(req, timeout=15) as resp:
-            releases = json.load(resp)
+            releases = _as_release_list(json.load(resp))
         asset_re = entry["binary_asset_re"]
         for release in releases:
             match = next((a for a in release.get("assets", ()) if asset_re.match(a["name"])), None)
@@ -4261,6 +4390,10 @@ def grant_permissions(name):
     )
 
 
+def nsz_conversion_applies(name):
+    return name in (SWITCH_DLC_UPDATE_EMULATORS | EDEN_DLC_UPDATE_EMULATORS) and name != LICHII_NAME
+
+
 def launch_args(name, romfile, zrif=None, preflight=False):
     entry = EMULATORS.get(name)
     if not entry:
@@ -4270,7 +4403,8 @@ def launch_args(name, romfile, zrif=None, preflight=False):
     # Runs before the Preflight wrap below too, so a preflight-enabled
     # shortcut with an .nsz ROM still gets a real .nsp path handed to
     # preflight.sh, not the original .nsz.
-    if romfile.lower().endswith(".nsz") and name in (SWITCH_DLC_UPDATE_EMULATORS | EDEN_DLC_UPDATE_EMULATORS):
+    # Lichii opens an .nsz as it is.
+    if nsz_conversion_applies(name) and romfile.lower().endswith(".nsz"):
         converted = convert_nsz_to_nsp(romfile)
         if not converted:
             return None

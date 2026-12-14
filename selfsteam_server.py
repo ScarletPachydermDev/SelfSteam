@@ -1306,7 +1306,15 @@ var SELFSTEAM_PAGE_SWAP_IDS = ["selfsteam-page-columns", "selfsteam-add-form-slo
     if (!samePage(url)) return;
     e.preventDefault();
     busy();
-    selfsteamTabFetch(url.pathname + url.search, SELFSTEAM_PAGE_SWAP_IDS);
+    // Picking another SGDB match only changes the artwork: what was
+    // typed in the left column stays.
+    var typed = [];
+    if (a.hasAttribute("data-keep-fields")) {
+      document.querySelectorAll('.selfsteam-left input[type="text"][id]').forEach(function (f) { typed.push([f.id, f.value]); });
+    }
+    selfsteamTabFetch(url.pathname + url.search, SELFSTEAM_PAGE_SWAP_IDS, function () {
+      typed.forEach(function (t) { var f = document.getElementById(t[0]); if (f) f.value = t[1]; });
+    });
   });
   document.addEventListener("submit", function (e) {
     var form = e.target;
@@ -1900,7 +1908,7 @@ function selfsteamEmPreflightUrl(href) {
 // picker used to put back the server's defaults. Snapshot them before
 // the fetch and restore them after, unless the nav changed what those
 // defaults come from (ROM, SGDB search, the Name reset button).
-var SELFSTEAM_EM_KEEP_UNLESS = ["em_romfile", "em_sgdb_q", "em_resolved", "em_name_cleared", "em_emulator"];
+var SELFSTEAM_EM_KEEP_UNLESS = ["em_romfile", "em_sgdb_q", "em_match", "em_resolved", "em_name_cleared", "em_emulator"];
 
 function selfsteamEmSnapshot() {
   var snap = {name: null, radios: []};
@@ -2656,7 +2664,7 @@ def _url_tab_panel_html(query="", couch_mode=False, browser="", chosen=None, nam
 # were browsing, etc.
 _RA_STATE_KEYS = [
     "ra_console", "ra_rompath", "ra_romfile", "ra_biospath", "ra_biosfile",
-    "ra_resolved", "ra_sgdb_q", "ra_romsource", "ra_biossource", "ra_bios_skip",
+    "ra_resolved", "ra_sgdb_q", "ra_match", "ra_romsource", "ra_biossource", "ra_bios_skip",
     "ra_sgdb_cleared", "ra_name_cleared",
     # "1" only when the N64 overscan toggle has been switched off. Kept
     # as an "off" flag so the default -- on -- needs nothing in the URL.
@@ -3112,6 +3120,7 @@ def _ra_list_rows(abs_path, rel_path, state, path_key, file_key):
                 # Race 64, searched SGDB for "toy story" instead.
                 overrides["ra_resolved"] = ""
                 overrides["ra_sgdb_q"] = ""
+                overrides["ra_match"] = ""
                 # A brand new ROM gets its own fresh one-time auto-fill
                 # (see _ra_display_term/name_default) -- any earlier
                 # "user explicitly cleared this" flag belonged to the
@@ -3173,6 +3182,7 @@ def _ra_picker_section(prefix, label, state, already_installed=None):
         remove_overrides = {file_key: ""}
         if prefix == "rom":
             remove_overrides["ra_resolved"] = ""
+            remove_overrides["ra_match"] = ""
         remove_href = _ra_url("/new", state, **remove_overrides)
         # Same line as the label, not its own row -- filename is
         # allowed to just get cropped by the label row's own overflow
@@ -3585,7 +3595,7 @@ _EM_STATE_KEYS = [
     "em_extra_paths", "em_extrapath", "em_extrasource", "em_extra_picker_open",
     "em_keyspath", "em_keysfile", "em_keyssource", "em_keys_skip",
     "em_firmwarepath", "em_firmwarefile", "em_firmwaresource", "em_firmware_skip",
-    "em_resolved", "em_sgdb_q", "em_sgdb_cleared", "em_name_cleared",
+    "em_resolved", "em_sgdb_q", "em_match", "em_sgdb_cleared", "em_name_cleared",
     # DLC+updates picker (Ryubing and Eden, see _DLC_UPDATE_EMULATORS
     # below) -- em_dlc_paths
     # is every added file's path (relative to _RA_ROOT), joined by
@@ -4550,6 +4560,7 @@ def _em_list_rows(abs_path, rel_path, state, path_key, file_key):
                 # exact same fix, same root cause here.
                 overrides["em_resolved"] = ""
                 overrides["em_sgdb_q"] = ""
+                overrides["em_match"] = ""
                 # A brand new ROM gets its own fresh one-time auto-fill
                 # -- see _ra_list_rows's own comment on the same reset,
                 # same reasoning here.
@@ -4695,6 +4706,7 @@ def _em_picker_section(prefix, label, state, already_installed=None, info_toolti
         remove_overrides = {file_key: ""}
         if prefix == "rom":
             remove_overrides["em_resolved"] = ""
+            remove_overrides["em_match"] = ""
         remove_href = _em_url("/new", state, **remove_overrides)
         display_name = (
             _em_romfile_display_name(state.get("em_emulator", ""), selected_file)
@@ -5272,7 +5284,7 @@ def _emulators_tab_panel_html(state, chosen=None):
         href = _em_url(
             "/new", state, em_install_source=value, em_next=("1" if value == "nextendo" else ""), em_emulator="",
             em_romfile="", em_biosfile="", em_bios2file="", em_bios3file="", em_bios4file="",
-            em_keysfile="", em_firmwarefile="", em_resolved="",
+            em_keysfile="", em_firmwarefile="", em_resolved="", em_match="",
         )
         space = " " if extra else ""
         return f'<a class="{active}" href="{href}" onclick="return selfsteamEmNav(this)">{text}{space}{extra}</a>'
@@ -5317,6 +5329,7 @@ def _emulators_tab_panel_html(state, chosen=None):
             "keys", "Select Keys", state,
             already_installed=standalone_emulators.keys_installed(emulator),
             info_tooltip=standalone_emulators.EMULATORS.get(emulator, {}).get("keys_tooltip"),
+            optional=not standalone_emulators.keys_required(emulator, state.get("em_romfile")),
         )
         if needs_keys else ""
     )
@@ -5561,6 +5574,14 @@ def _emulators_tab_panel_html(state, chosen=None):
        style="display:inline-flex;align-items:center;gap:0.35rem">Nextendo status {_EXTERNAL_LINK_ICON_SVG}</a>
   </div>"""
 
+    # Same line as the RetroArch tab's own, for an emulator whose menu
+    # opens from the controller (its README: Back + Start).
+    menu_hint = """
+  <div class="hint-row">
+    <span class="info-icon">i</span>
+    <span>In game you can press Start + Select to open xbased's menu.</span>
+  </div>""" if emulator == "xbased" else ""
+
     return f"""
   <div class="field-group">
     {source_toggle}
@@ -5583,6 +5604,7 @@ def _emulators_tab_panel_html(state, chosen=None):
   {wheelwizard_notice if notices_last else ""}
   <div class="selfsteam-spacer"></div>
   {rpcs3_firmware_warning}
+  {menu_hint}
   {name_field}"""
 
 
@@ -5625,8 +5647,8 @@ def _em_sgdb_search_bar_html(state, chosen=None):
     # without it, the fresh re-search this triggers would just
     # re-populate the box's own display right back with the newly
     # resolved match's name.
-    clear_href = _em_url("/new", state, em_sgdb_q="", em_resolved="", em_sgdb_cleared="1")
-    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("em_sgdb_q", "em_resolved")})
+    clear_href = _em_url("/new", state, em_sgdb_q="", em_match="", em_resolved="", em_sgdb_cleared="1")
+    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("em_sgdb_q", "em_match", "em_resolved")})
     # Disabled until a ROM actually exists -- /new never runs a search at
     # all without one (there's nothing to guess a name from), so typing
     # here beforehand silently did nothing except sit in state, which
@@ -5667,12 +5689,8 @@ def _em_middle_column_html(state, matches, extra_class=""):
     if not matches:
         list_html = _placeholder_matches_html()
     else:
-        href = _em_url("/new", state)
-        rows = []
-        for i, m in enumerate(matches):
-            cls = " selected" if i == 0 else ""
-            rows.append(f'<a class="{cls.strip()}" href="{href}">{html.escape(m["name"])}</a>')
-        list_html = f'<div class="boxed-list">{"".join(rows)}</div>'
+        list_html = _match_rows_html(matches, state.get("em_match"), lambda mid: _em_url("/new", state, em_match=mid),
+                                     ' onclick="return selfsteamEmNav(this)"')
     return f"""
 <div class="card {extra_class}" id="selfsteam-em-middle">
   {_em_sgdb_search_bar_html(state, matches[0] if matches else None)}
@@ -5699,7 +5717,7 @@ def _em_middle_column_html(state, matches, extra_class=""):
 # re-trigger a fresh search -- only the SGDB search box itself does.
 _CU_STATE_KEYS = [
     "cu_target", "cu_start_dir", "cu_launch_options",
-    "cu_resolved", "cu_sgdb_q", "cu_sgdb_cleared",
+    "cu_resolved", "cu_sgdb_q", "cu_match", "cu_sgdb_cleared",
     # Always set in practice (every /custom visit comes from an Edit
     # link) -- carried the same way ra_edit_appid/ra_edit_name are, to
     # swap the Add button to "Save Shortcut" and let /add clean up the
@@ -5738,8 +5756,8 @@ def _cu_display_term(state, chosen=None):
 
 def _cu_sgdb_search_bar_html(state, chosen=None):
     display_term = _cu_display_term(state, chosen)
-    clear_href = _cu_url("/custom", state, cu_sgdb_q="", cu_resolved="", cu_sgdb_cleared="1")
-    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("cu_sgdb_q", "cu_resolved")})
+    clear_href = _cu_url("/custom", state, cu_sgdb_q="", cu_match="", cu_resolved="", cu_sgdb_cleared="1")
+    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("cu_sgdb_q", "cu_match", "cu_resolved")})
     # No SGDB key -- same reasoning as _em_sgdb_search_bar_html's own
     # disabled condition.
     disabled = "" if sgdb.has_api_key() else " disabled"
@@ -5764,12 +5782,8 @@ def _cu_middle_column_html(state, matches):
     if not matches:
         list_html = _placeholder_matches_html()
     else:
-        href = _cu_url("/custom", state)
-        rows = []
-        for i, m in enumerate(matches):
-            cls = " selected" if i == 0 else ""
-            rows.append(f'<a class="{cls.strip()}" href="{href}">{html.escape(m["name"])}</a>')
-        list_html = f'<div class="boxed-list">{"".join(rows)}</div>'
+        list_html = _match_rows_html(matches, state.get("cu_match"), lambda mid: _cu_url("/custom", state, cu_match=mid),
+                                     ' data-keep-fields')
     return f"""
 <div class="card">
   {_cu_sgdb_search_bar_html(state, matches[0] if matches else None)}
@@ -5828,7 +5842,7 @@ def _custom_left_html(state, chosen=None):
   </div>"""
 
 
-def render_custom_page(cu_state, cu_candidates_by_category=None, cu_chosen=None, cu_loading=False):
+def render_custom_page(cu_state, cu_candidates_by_category=None, cu_chosen=None, cu_matches=None, cu_loading=False):
     cu_state = cu_state or {}
     cu_candidates_by_category = cu_candidates_by_category or {}
     cu_edit_appid = cu_state.get("cu_edit_appid", "")
@@ -5845,7 +5859,7 @@ def render_custom_page(cu_state, cu_candidates_by_category=None, cu_chosen=None,
         )
         add_form = ""
     else:
-        middle_html = _cu_middle_column_html(cu_state, [cu_chosen] if cu_chosen else [])
+        middle_html = _cu_middle_column_html(cu_state, cu_matches or [])
         right_content = _artwork_picker_html(cu_candidates_by_category, prefix="cu_")
         add_form = f"""
 <form id="{_ADD_FORM_ID}" action="/add" method="post" onsubmit="selfsteamShowCreating(this)">
@@ -6032,8 +6046,8 @@ def _ra_sgdb_search_bar_html(state, chosen=None):
     # ra_resolved/ra_sgdb_cleared dropped alongside ra_sgdb_q -- see
     # _em_sgdb_search_bar_html's own comment on this exact same fix for
     # the reasoning.
-    clear_href = _ra_url("/new", state, ra_sgdb_q="", ra_resolved="", ra_sgdb_cleared="1")
-    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("ra_sgdb_q", "ra_resolved")})
+    clear_href = _ra_url("/new", state, ra_sgdb_q="", ra_match="", ra_resolved="", ra_sgdb_cleared="1")
+    hidden = _ra_hidden_fields({k: v for k, v in state.items() if k not in ("ra_sgdb_q", "ra_match", "ra_resolved")})
     # Disabled until a ROM exists, or with no SGDB key at all -- see
     # _em_sgdb_search_bar_html's own comment on this exact same fix for
     # the reasoning.
@@ -6052,24 +6066,31 @@ def _ra_sgdb_search_bar_html(state, chosen=None):
 """
 
 
+def _picked_match_index(picked_id, matches):
+    """The SGDB match clicked in the list, by its id; None before a pick
+    (or when the list no longer has it)."""
+    return next((i for i, m in enumerate(matches) if picked_id and str(m.get("id")) == picked_id), None)
+
+
+def _match_rows_html(matches, picked_id, url_for, attrs=""):
+    """The match list of the RetroArch, Emulators and Custom pages:
+    url_for(id) is the page with that match picked."""
+    selected = _picked_match_index(picked_id, matches) or 0
+    rows = "".join(
+        f'<a class="{"selected" if i == selected else ""}" href="{html.escape(url_for(str(m.get("id") or "")), quote=True)}"{attrs}>'
+        f'{html.escape(m["name"])}</a>' for i, m in enumerate(matches))
+    return f'<div class="boxed-list">{rows}</div>'
+
+
 def _ra_middle_column_html(state, matches, extra_class=""):
-    # No match switching yet (only one candidate is ever resolved) --
-    # rows are informational display only, self-referential <a> hrefs so
-    # they pick up the same .boxed-list/a.selected styling without new
-    # CSS just for this. The editable Name field is still the real way
-    # to correct a bad guess beyond re-searching SGDB outright.
     # Same no-key placeholder guard as _em_middle_column_html's own.
     if not sgdb.has_api_key():
         matches = []
     if not matches:
         list_html = _placeholder_matches_html()
     else:
-        href = _ra_url("/new", state)
-        rows = []
-        for i, m in enumerate(matches):
-            cls = " selected" if i == 0 else ""
-            rows.append(f'<a class="{cls.strip()}" href="{href}">{html.escape(m["name"])}</a>')
-        list_html = f'<div class="boxed-list">{"".join(rows)}</div>'
+        list_html = _match_rows_html(matches, state.get("ra_match"), lambda mid: _ra_url("/new", state, ra_match=mid),
+                                     ' onclick="return selfsteamRaNav(this)"')
     return f"""
 <div class="card {extra_class}" id="selfsteam-ra-middle">
   {_ra_sgdb_search_bar_html(state, matches[0] if matches else None)}
@@ -6287,8 +6308,8 @@ def _artwork_picker_html(candidates_by_category, prefix=""):
 def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None, match_index=0,
                  candidates_by_category=None, resolved_url=None, chosen=None,
                  url_edit_appid="", url_edit_name="", url_loading=False,
-                 ra_state=None, ra_candidates_by_category=None, ra_chosen=None, ra_loading=False,
-                 em_state=None, em_candidates_by_category=None, em_chosen=None, em_loading=False,
+                 ra_state=None, ra_candidates_by_category=None, ra_chosen=None, ra_matches=None, ra_loading=False,
+                 em_state=None, em_candidates_by_category=None, em_chosen=None, em_matches=None, em_loading=False,
                  apps_state=None, apps_hits=None, apps_total_pages=1,
                  apps_candidates_by_category=None, apps_matches=None, apps_chosen=None, apps_loading=False):
     """Single page-builder for every state (home, unresolved input, no
@@ -6375,7 +6396,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         )
         and (
             (em_state.get("em_keysfile") or (standalone_emulators.keys_installed(em_emulator) and not em_state.get("em_keys_skip")))
-            if em_entry.get("needs_keys") else True
+            if standalone_emulators.keys_required(em_emulator, em_state.get("em_romfile")) else True
         )
         and (
             (em_state.get("em_firmwarefile") or (standalone_emulators.firmware_installed(em_emulator) and not em_state.get("em_firmware_skip")))
@@ -6489,7 +6510,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         # picked .nsz to .nsp (standalone_emulators.convert_nsz_to_nsp)
         # is a real, sometimes-multi-minute blocking step inside /add
         # too, not just a quick file-move.
-        em_nsz_convert_needed = standalone_emulators.nsz_conversion_needed(em_state.get("em_romfile", ""))
+        em_nsz_convert_needed = standalone_emulators.nsz_conversion_applies(em_emulator) and standalone_emulators.nsz_conversion_needed(em_state.get("em_romfile", ""))
         add_form = f"""
 <form id="{_ADD_FORM_ID}" action="/add" method="post" onsubmit="selfsteamShowCreating(this)"
       data-emulator="{html.escape(em_emulator)}"
@@ -6627,7 +6648,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         ra_middle_html = _ra_middle_column_html(ra_state, [], extra_class="middle-panel-retroarch")
         ra_right_content = _ra_loading_artwork_html()
     else:
-        ra_middle_html = _ra_middle_column_html(ra_state, [ra_chosen] if ra_chosen else [], extra_class="middle-panel-retroarch")
+        ra_middle_html = _ra_middle_column_html(ra_state, ra_matches or [], extra_class="middle-panel-retroarch")
         ra_right_content = _artwork_picker_html(ra_candidates_by_category, prefix="ra_")
 
     if em_loading:
@@ -6639,7 +6660,7 @@ def render_page(query="", couch_mode=False, browser="", sgdb_q="", matches=None,
         em_middle_html = _em_middle_column_html(em_state, [], extra_class="middle-panel-emulators")
         em_right_content = _ra_loading_artwork_html()
     else:
-        em_middle_html = _em_middle_column_html(em_state, [em_chosen] if em_chosen else [], extra_class="middle-panel-emulators")
+        em_middle_html = _em_middle_column_html(em_state, em_matches or [], extra_class="middle-panel-emulators")
         em_right_content = _artwork_picker_html(em_candidates_by_category, prefix="em_")
 
     if apps_loading:
@@ -8036,13 +8057,6 @@ def _rd_left_html(state, games, reports, app, picked):
 </div>"""
 
 
-def _rd_match_index(state, matches):
-    """The SGDB match clicked in the list, by its id; None before a pick
-    (or when the list no longer has it)."""
-    wanted = state.get("rd_match")
-    return next((i for i, m in enumerate(matches) if wanted and str(m.get("id")) == wanted), None)
-
-
 def _rd_middle_html(state, picked, matches, app):
     term = state.get("rd_sgdb_q") or ("" if state.get("rd_sgdb_cleared") else
                                       (matches[0]["name"] if matches else _rd_shortcut_name(app) if app else ""))
@@ -8053,8 +8067,8 @@ def _rd_middle_html(state, picked, matches, app):
     disabled = "" if (app and sgdb.has_api_key()) else " disabled"
     clear_href = _rd_url(state, picked, rd_sgdb_q="", rd_match="", rd_resolved="", rd_sgdb_cleared="1")
     if matches and sgdb.has_api_key() and matches[0].get("id") is not None:
-        selected = _rd_match_index(state, matches) or 0
-        rows = "".join(f'<a class="{"selected" if i == selected else ""}" href="{html.escape(_rd_url(state, picked, rd_match=str(m["id"])), quote=True)}">{html.escape(m["name"])}</a>'
+        selected = _picked_match_index(state.get("rd_match"), matches) or 0
+        rows = "".join(f'<a class="{"selected" if i == selected else ""}" href="{html.escape(_rd_url(state, picked, rd_match=str(m["id"])), quote=True)}" data-keep-fields>{html.escape(m["name"])}</a>'
                        for i, m in enumerate(matches))
         list_html = f'<div class="boxed-list">{rows}</div>'
     else:
@@ -8291,7 +8305,7 @@ def render_rnd(params):
         if app:
             name = _rd_shortcut_name(app)
             matches = _resolve_matches(name, service_resolver.Resolved(name=name), state.get("rd_sgdb_q"))
-            clicked = _rd_match_index(state, matches)
+            clicked = _picked_match_index(state.get("rd_match"), matches)
             if matches and matches[clicked or 0].get("id") is not None:
                 candidates = _fetch_candidates(matches[clicked or 0]["id"])
             # RecompLauncher's own artwork first, so it is the default
@@ -9208,6 +9222,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_html(render_custom_page(cu_state, cu_loading=True))
                 return
             cu_chosen = None
+            cu_matches = []
             cu_candidates = {}
             if cu_target:
                 # Prefer the shortcut's own already-known real name
@@ -9227,9 +9242,9 @@ class Handler(BaseHTTPRequestHandler):
                 cu_matches = _resolve_matches(
                     guessed, service_resolver.Resolved(name=guessed), cu_state.get("cu_sgdb_q"),
                 )
-                cu_chosen = cu_matches[0]
+                cu_chosen = cu_matches[_picked_match_index(cu_state.get("cu_match"), cu_matches) or 0]
                 cu_candidates = _fetch_candidates(cu_chosen["id"])
-            self._send_html(render_custom_page(cu_state, cu_candidates, cu_chosen))
+            self._send_html(render_custom_page(cu_state, cu_candidates, cu_chosen, cu_matches))
             return
 
         if parsed.path == "/new":
@@ -9265,6 +9280,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_html(render_page(ra_state=ra_state, em_state=em_state, apps_state=apps_state, apps_loading=True))
                 return
             ra_chosen = None
+            ra_matches = []
             ra_candidates = {}
             if romfile:
                 # Reuses _resolve_matches's own no-key/zero-results
@@ -9277,9 +9293,10 @@ class Handler(BaseHTTPRequestHandler):
                 ra_matches = _resolve_matches(
                     guessed, service_resolver.Resolved(name=guessed), ra_state.get("ra_sgdb_q"),
                 )
-                ra_chosen = ra_matches[0]
+                ra_chosen = ra_matches[_picked_match_index(ra_state.get("ra_match"), ra_matches) or 0]
                 ra_candidates = _fetch_candidates(ra_chosen["id"])
             em_chosen = None
+            em_matches = []
             em_candidates = {}
             if em_romfile:
                 if em_state.get("em_emulator") == standalone_emulators.WHEEL_WIZARD_NAME:
@@ -9293,7 +9310,7 @@ class Handler(BaseHTTPRequestHandler):
                 em_matches = _resolve_matches(
                     em_guessed, service_resolver.Resolved(name=em_guessed), em_state.get("em_sgdb_q"),
                 )
-                em_chosen = em_matches[0]
+                em_chosen = em_matches[_picked_match_index(em_state.get("em_match"), em_matches) or 0]
                 em_candidates = _fetch_candidates(em_chosen["id"])
             # Apps grid is always rendered fully, same "every column
             # always populated" philosophy as ra_middle_html/
@@ -9383,8 +9400,8 @@ class Handler(BaseHTTPRequestHandler):
                     for basename, url in own_art.items():
                         apps_candidates[basename] = [{"url": url, "thumb": url}] + list(apps_candidates.get(basename) or [])
             self._send_html(render_page(
-                ra_state=ra_state, ra_candidates_by_category=ra_candidates, ra_chosen=ra_chosen,
-                em_state=em_state, em_candidates_by_category=em_candidates, em_chosen=em_chosen,
+                ra_state=ra_state, ra_candidates_by_category=ra_candidates, ra_chosen=ra_chosen, ra_matches=ra_matches,
+                em_state=em_state, em_candidates_by_category=em_candidates, em_chosen=em_chosen, em_matches=em_matches,
                 apps_state=apps_state, apps_hits=apps_hits, apps_total_pages=apps_total_pages,
                 apps_candidates_by_category=apps_candidates, apps_matches=apps_matches, apps_chosen=apps_chosen,
             ))
@@ -10115,7 +10132,7 @@ class Handler(BaseHTTPRequestHandler):
         em_firmwarefile = (params.get("em_firmwarefile") or [""])[0]
         em_extra_paths = [p for p in ((params.get("em_extra_paths") or [""])[0]).split(_EM_DLC_SEP) if p]
         em_zrif = (params.get("em_zrif") or [""])[0].strip()
-        em_preflight = bool(params.get("em_preflight"))
+        em_preflight = bool(params.get("em_preflight")) and em_emulator in standalone_emulators.PREFLIGHT_EMULATORS
         match_name = (
             standalone_emulators.WHEEL_WIZARD_SHORTCUT_NAME
             if em_emulator == standalone_emulators.WHEEL_WIZARD_NAME
@@ -10597,6 +10614,7 @@ class Handler(BaseHTTPRequestHandler):
             # own guessed cross-population back.
             overrides["ra_resolved"] = ""
             overrides["ra_sgdb_q"] = ""
+            overrides["ra_match"] = ""
             overrides["ra_sgdb_cleared"] = ""
             overrides["ra_name_cleared"] = ""
         if params.get("json"):  # a background upload: the page applies it itself
@@ -10703,6 +10721,7 @@ class Handler(BaseHTTPRequestHandler):
             # was missing here too.
             overrides["em_resolved"] = ""
             overrides["em_sgdb_q"] = ""
+            overrides["em_match"] = ""
             overrides["em_sgdb_cleared"] = ""
             overrides["em_name_cleared"] = ""
         if params.get("json"):  # a background upload: the page applies it itself

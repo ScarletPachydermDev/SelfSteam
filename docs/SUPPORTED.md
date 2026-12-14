@@ -10,10 +10,10 @@ and so are the emulators and AppImages it installs.
 Installed from Flathub, or as AppImages from their developers:
 
 Azahar, BigPEmu, Cemu, Dolphin, DuckStation, Eden, Flycast, gopher64,
-M64Py, melonDS, PCSX2, Play!, PPSSPP, Rosalie's Mupen GUI, RPCS3, Ryubing
-(and Ryubing Canary), shadPS4, Vita3K, Wheel Wizard, xemu, Xenia Canary.
+Lichii, M64Py, melonDS, PCSX2, Play!, PPSSPP, Rosalie's Mupen GUI, RPCS3, Ryubing
+(and Ryubing Canary), shadPS4, Vita3K, Wheel Wizard, xbased, xemu, Xenia Canary.
 
-Every one of them can use [Preflight](https://github.com/ScarletPachydermDev/Preflight)
+Every one of them except Lichii and xbased can use [Preflight](https://github.com/ScarletPachydermDev/Preflight)
 for controllers.
 
 ### Nextendo
