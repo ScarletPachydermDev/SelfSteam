@@ -341,6 +341,18 @@ def _set_item(key, **fields):
     _change(change)
 
 
+def installed_elsewhere(key, version):
+    """Something installed outside this module (a recomp set up again on
+    its page): the list shows it without waiting for the next check."""
+    def change(data):
+        for item in data.get("items") or []:
+            if item["key"] == key:
+                caught_up = item.get("available") in (None, version)
+                item.update(installed=version, error="", updated=time.time(),
+                            **({"available": None, "blocked": ""} if caught_up else {}))
+    _change(change)
+
+
 def _update(keys, keep_going=lambda: True):
     """One after another. keep_going is asked before each."""
     for key in keys:

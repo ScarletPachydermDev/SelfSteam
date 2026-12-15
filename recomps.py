@@ -41,6 +41,7 @@ _RELEASE_MARKER = ".selfsteam-release"
 _RELEASE_FILES = ".selfsteam-files.json"
 # The release its setup step last ran for.
 _SETUP_MARKER = ".selfsteam-setup"
+_INPUTS_FILE = ".selfsteam-inputs.json"  # the files its setup was given
 _UA = {"User-Agent": "SelfSteam"}
 
 CONSOLE_NAMES = {
@@ -1703,6 +1704,28 @@ def _setup_tag(dest):
         return ""
 
 
+def _note_inputs(dest, picked):
+    """Keeps the files a setup was given, so Edit and "Needs to be recompiled
+    again" open the recomp with them already picked."""
+    files = {k: v for k, v in (picked or {}).items() if isinstance(v, str) and os.path.isabs(v)}
+    if files:
+        try:
+            with open(os.path.join(dest, _INPUTS_FILE), "w") as f:
+                json.dump(files, f)
+        except OSError:
+            pass
+
+
+def noted_inputs(app):
+    """{input id: path} its last setup was given, the ones still there."""
+    try:
+        with open(os.path.join(install_dir(app), _INPUTS_FILE)) as f:
+            files = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in files.items() if isinstance(v, str) and os.path.exists(v)}
+
+
 def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None):
     """Run the recomp's own prepare step on the host, with no window,
     and wait for it. Its output lines go to on_line. Fails on a non-zero
@@ -1717,6 +1740,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
     done = [_fill(d, values) for d in done]
     made_for = _setup_tag(dest)
     stale = made_for and made_for != installed_tag(app) and _setup_is_tied(app)
+    _note_inputs(dest, picked)
     if done and not stale and all(os.path.exists(p) for p in done):
         on_line("Already set up, skipping setup")
         _switch_fonts(app, dest, on_line)

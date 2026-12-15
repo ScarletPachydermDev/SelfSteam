@@ -70,6 +70,15 @@ def installed():
     return os.path.isfile(APPIMAGE) and os.access(APPIMAGE, os.X_OK)
 
 
+def uninstall():
+    """The browser only: its profile (logins, DRM choice) and the add-on
+    stay, so sites added later start where they were."""
+    with _lock:
+        for path in (APPIMAGE, _VERSION_FILE):
+            if os.path.isfile(path):
+                os.remove(path)
+
+
 def _installed_version():
     try:
         with open(_VERSION_FILE) as f:

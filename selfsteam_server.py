@@ -52,6 +52,7 @@ import recomp_manual
 import recomp_match
 import recomps
 import recomp_settings
+import release_files
 import multipart_upload
 import nsp_metadata
 import archives
@@ -811,6 +812,7 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
 .drm-choice a { color: var(--accent); }
 /* Updates page, and the link to it on Home. */
+.freed-note { margin: 0 0 0.8rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: #fff4e0; color: #7a4b00; font-size: 0.9rem; }
 .upd-flap { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 60; width: auto; padding: 0.9rem 0.45rem;
   border-radius: 10px 0 0 10px; background: var(--accent); color: var(--accent-text); font-size: 0.85rem; font-weight: 600;
   box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
@@ -831,7 +833,8 @@ body.upd-open .upd-shade { opacity: 1; pointer-events: auto; }
 .upd-auto { display: flex; gap: 0.6rem; align-items: flex-start; font-weight: 600; cursor: pointer; }
 .upd-auto input { width: auto; margin-top: 0.2rem; }
 .upd-auto small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--text-dim); }
-.upd-all { width: 100%; margin-top: 0.8rem; }
+.upd-actions { display: flex; gap: 0.5rem; margin-top: 0.8rem; }
+.upd-actions button { flex: 1; padding-left: 0.5rem; padding-right: 0.5rem; }
 .upd-panel button:disabled { opacity: 0.45; cursor: default; }
 .upd-status { font-size: 0.75rem; color: var(--text-dim); margin: 0.4rem 0 0.2rem; }
 .upd-status .bad, .upd-note.bad { color: #c0392b; }
@@ -2824,6 +2827,7 @@ def _ra_resolve_relpath(raw):
 # moves or deletes those files), but new uploads now land in a
 # separate ~/.local/share/selfsteam/uploads/ instead of alongside them.
 _RA_UPLOAD_DIR = os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "uploads")
+_OLD_UPLOAD_DIR = os.path.join(_HOME_DIR, ".local", "share", "gridge", "uploads")
 # Room kept free on top of an upload's own size, so a disk is never
 # filled to the last byte.
 _UPLOAD_SPACE_MARGIN = 256 * 1024 * 1024
@@ -6813,7 +6817,9 @@ def _as_nsp(path):
 
 
 def _is_upload(path):
-    return bool(path) and os.path.realpath(path).startswith(os.path.join(os.path.realpath(_RA_UPLOAD_DIR), ""))
+    """In SelfSteam's uploads folder, or the one it used under its old name."""
+    return bool(path) and any(os.path.realpath(path).startswith(os.path.join(os.path.realpath(d), ""))
+                              for d in (_RA_UPLOAD_DIR, _OLD_UPLOAD_DIR))
 
 
 def _extras_manifest(romfile):
@@ -6892,6 +6898,94 @@ def _apps_source_uninstall(source, app_id):
         standalone_emulators.uninstall_flathub_app_id(app_id)
 
 
+# ---- what a shortcut runs on, removed with its last shortcut ----
+
+def _runner_keys(s):
+    """The emulators, RetroArch core and browser a shortcut runs on, as
+    Updates keys. Apps and recomps are not runners: the Apps tab asks about
+    its own app, and a recomp is the game itself."""
+    key = _update_key_for_shortcut(s, set())
+    if not key:
+        return []
+    kind, _, rest = key.partition(":")
+    flatpak_emulators = {e["app_id"]: n for n, e in standalone_emulators.EMULATORS.items() if e["install_type"] == "flathub"}
+    if kind == "flatpak" and rest not in flatpak_emulators:
+        return []
+    keys = [key]
+    if kind == "core":
+        keys.append(f"flatpak:{retroarch_cores.RETROARCH_APP_ID}")
+    if s.get("em_emulator") == standalone_emulators.WHEEL_WIZARD_NAME:
+        keys.append(f"flatpak:{standalone_emulators.EMULATORS['Dolphin']['app_id']}")
+    return keys
+
+
+def _runner_installed(key):
+    kind, _, rest = key.partition(":")
+    if kind == "flatpak":
+        return standalone_emulators.flathub_app_id_scope(rest) == "user"
+    if kind == "emulator":
+        return standalone_emulators.installed(rest)
+    if kind == "core":
+        return os.path.isfile(os.path.join(retroarch_cores._cores_dir(), f"{rest}_libretro.so"))
+    return key == "helium" and helium.installed()
+
+
+def _runner_label(key):
+    kind, _, rest = key.partition(":")
+    if kind == "core":
+        return f"{retroarch_cores.core_name(rest)} core"
+    if key == "helium":
+        return helium.NAME
+    if key == f"flatpak:{retroarch_cores.RETROARCH_APP_ID}":
+        return "RetroArch"
+    if kind == "flatpak":
+        rest = next((n for n, e in standalone_emulators.EMULATORS.items() if e.get("app_id") == rest), rest)
+    return standalone_emulators.EMULATORS.get(rest, {}).get("display_name", rest)
+
+
+def _freed_runners(shortcuts, removing):
+    """Runners left with no shortcut once the appids in removing are gone,
+    that SelfSteam can remove (Flatpaks only from the user installation)."""
+    removing = {str(a) for a in removing}
+    used = {k for s in shortcuts if str(s.get("appid")) not in removing for k in _runner_keys(s)}
+    freed = {k for s in shortcuts if str(s.get("appid")) in removing for k in _runner_keys(s)} - used
+    return sorted((k for k in freed if _runner_installed(k)), key=lambda k: (k.startswith("flatpak:org.libretro"), k))
+
+
+def _remove_runner(key):
+    """The program only: settings, saves and Helium's profile stay."""
+    kind, _, rest = key.partition(":")
+    if kind == "flatpak":
+        standalone_emulators.uninstall_flathub_app_id(rest)  # flatpak keeps ~/.var/app/<id>
+    elif kind == "emulator":
+        path = standalone_emulators.binary_path(rest)
+        folder = os.path.dirname(path)
+        for f in (path, path + ".backup"):
+            if os.path.isfile(f):
+                os.remove(f)
+        release_files.forget(path)
+        if os.path.isdir(folder) and not os.listdir(folder):
+            os.rmdir(folder)
+    elif kind == "core":
+        os.remove(os.path.join(retroarch_cores._cores_dir(), f"{rest}_libretro.so"))
+    elif key == "helium":
+        helium.uninstall()
+    updater.forget(key)
+
+
+def _freed_note_html(shortcut):
+    """The confirm page's line on what goes with this shortcut."""
+    pending = {str(i.get("appid")) for i in pending_queue.all_items() if i.get("type") == "remove"}
+    freed = _freed_runners(create_webapp.list_gridge_shortcuts(), pending | {str(shortcut["appid"])})
+    if not freed:
+        return ""
+    names = [html.escape(_runner_label(k)) for k in freed]
+    names = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return (f'<div class="freed-note"><strong>{names} will be removed too</strong>, as no other shortcut uses '
+            f'{"it" if len(freed) == 1 else "them"}. Settings and saves stay, so adding a game for '
+            f'{"it" if len(freed) == 1 else "them"} again picks up where you left off.</div>')
+
+
 def _app_launched_by(text, source, app_id):
     """Whether a shortcut's launch command runs this app."""
     wanted = appimage_apps.binary_path(app_id) if source == "appimage" else app_id
@@ -6915,6 +7009,11 @@ def _app_of_shortcut(shortcut):
 
 def _run_commit_in_background(items, label):
     def apply():
+        removing = {str(i["appid"]) for i in items if i.get("type") == "remove"}
+        runners = set()
+        if removing:
+            before = create_webapp.list_gridge_shortcuts()
+            runners = {k for sc in before if str(sc.get("appid")) in removing for k in _runner_keys(sc)}
         for item in items:
             if item.get("type") == "remove":
                 if item.get("recomp_files"):
@@ -6959,6 +7058,17 @@ def _run_commit_in_background(items, label):
                     launch_args=item.get("launch_args"),
                     steam_input_enabled=item.get("steam_input_enabled"),
                 )
+        # Whatever the removed shortcuts ran on and nothing left uses,
+        # shortcuts added in this same batch included.
+        if runners:
+            after = create_webapp.list_gridge_shortcuts()
+            used = {k for sc in after for k in _runner_keys(sc)}
+            for key in sorted(runners - used, key=lambda k: k.startswith("flatpak:org.libretro")):
+                if _runner_installed(key):
+                    try:
+                        _remove_runner(key)
+                    except (RuntimeError, OSError) as e:  # the shortcuts still go
+                        print(f"Removing {key} failed: {e}")
 
     try:
         maintenance.run_with_steam_stopped(apply, message=f"Applying {label}…")
@@ -7120,8 +7230,12 @@ def _updates_item_html(item, games, status, subs=""):
     elif item.get("available"):
         version = f'{now} <span class="upd-new">&rarr; {html.escape(_newer_label(item))}</span>'
         if item.get("blocked"):
-            rid = urllib.parse.quote(item["key"].partition(":")[2])
-            note = f'<a class="upd-note" href="/recomps?rd_game={rid}">Needs its setup again</a>'
+            rid = item["key"].partition(":")[2]
+            query = {"rd_console": (recomps.find(rid) or {}).get("origin") or "", "rd_game": rid}
+            if games:  # opened like its Edit button: the game's files already picked
+                query.update(rd_edit_appid=str(games[0]["appid"]), rd_edit_name=games[0]["name"])
+            href = html.escape("/recomps?" + urllib.parse.urlencode(query), quote=True)
+            note = f'<a class="upd-note" href="{href}">Needs to be recompiled again for update</a>'
         else:
             busy = " disabled" if status["running"] else ""
             button = f'<button type="button" class="upd-btn" data-do="update" data-key="{key}"{busy}>Update</button>'
@@ -7181,7 +7295,9 @@ def _updates_list_html():
                                    "".join(_updates_item_html(c, games.get(c["key"], []), status)
                                            for c in order(children.get(i["key"], []))))
                 for i in mine)
-    return (f'<button type="button" class="upd-all" data-do="all"{none}>Update all{f" ({n})" if n else ""}</button>'
+    busy = " disabled" if status["running"] else ""
+    return (f'<div class="upd-actions"><button type="button" data-do="all"{none}>Update all{f" ({n})" if n else ""}</button>'
+            f'<button type="button" class="secondary" data-do="check"{busy}>Check for updates</button></div>'
             f'<div class="upd-status">{line}</div>{groups}')
 
 
@@ -7265,6 +7381,8 @@ def _handle_updates(params):
         config.set_auto_updates(on == "1")
     elif what == "all":
         updater.update_now()
+    elif what == "check":
+        updater.check_now()
     elif what == "update" and key in {i["key"] for i in updater.items()[0]}:
         updater.update_now([key])
     return _updates_status()
@@ -7339,7 +7457,33 @@ def _resolve_matches(query, resolved, sgdb_q=None):
     return matches or [{"id": None, "name": name}]
 
 
-def _poster_card_html(shortcut, pending_removal_appids, design="a"):
+def _poster_hover(shortcut):
+    """What a poster shows under the mouse: the game file and what runs
+    it, a site's address, an app's Flatpak id or AppImage, or the program."""
+    em = shortcut.get("em_emulator")
+    if shortcut.get("ra_romfile"):
+        return f'{shortcut["ra_romfile"]} - RetroArch Flatpak'
+    if em and shortcut.get("em_romfile"):
+        entry = standalone_emulators.EMULATORS.get(em) or {}
+        package = "Flatpak" if entry.get("install_type") == "flathub" else (
+            "AppImage" if (standalone_emulators.binary_path(em) or "").lower().endswith(".appimage") else "")
+        return f'{shortcut["em_romfile"]} - {_em_display_name(em)} {package}'.strip()
+    if shortcut.get("url"):
+        return shortcut["url"]
+    if shortcut.get("apps_app_id"):
+        if shortcut.get("apps_source") == "appimage":
+            return appimage_apps.binary_path(shortcut["apps_app_id"])
+        return shortcut["apps_app_id"]
+    exe = (shortcut.get("exe") or "").strip().strip('"')
+    options = (shortcut.get("launch_options") or "").strip()
+    if os.path.basename(exe) == "flatpak":  # a Flatpak added in Steam: its id
+        return next((t.strip('"') for t in options.split() if re.fullmatch(r'"?[A-Za-z][\w-]*(\.[\w-]+){2,}"?', t)), exe)
+    if os.path.basename(exe) == "launch.sh":  # the real program is in its launch options
+        return options
+    return exe
+
+
+def _poster_card_html(shortcut, pending_removal_appids, design="a", sole_users=frozenset()):
     appid = shortcut["appid"]
     name = shortcut["name"]
     grid_source = create_webapp.find_grid_image_for_appid(appid) if appid is not None else None
@@ -7468,7 +7612,7 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
             f'&romfile={urllib.parse.quote(romfile)}" '
             f'class="poster-icon-btn" title="Remove shortcut">{_TRASH_ICON_SVG}</a>'
         )
-    elif shortcut.get("apps_app_id") and shortcut["apps_app_id"] != _SELFSTEAM_APP_ID:
+    elif (shortcut.get("apps_app_id") and shortcut["apps_app_id"] != _SELFSTEAM_APP_ID) or str(appid) in sole_users:
         # An app: the same page asks whether the app itself goes too.
         remove_control = (
             f'<a href="/shortcuts/remove-confirm?appid={urllib.parse.quote(str(appid))}&name={urllib.parse.quote(name)}" '
@@ -7487,7 +7631,7 @@ def _poster_card_html(shortcut, pending_removal_appids, design="a"):
     # like nothing happened until the next actual commit.
     pending_class = " pending-removal" if str(appid) in pending_removal_appids else ""
     return f"""
-<div class="shortcut-poster{pending_class}">
+<div class="shortcut-poster{pending_class}" title="{html.escape(_poster_hover(shortcut), quote=True)}">
   {art_html}
   <div class="poster-icons">
     {f'<span class="poster-kind-icon" title="{_KIND_TITLES.get(_shortcut_kind(shortcut), "")}">{_KIND_ICONS[_shortcut_kind(shortcut)]}</span>' if design == "b" and _shortcut_kind(shortcut) else ""}
@@ -7522,6 +7666,8 @@ def render_remove_confirm(appid, name, romfile):
             else:
                 note = "App is installed system-wide, so SS can only remove its shortcut."
         note = f'<p style="color:var(--text-dim)">{note}</p>' if note else ""
+        if shortcut:
+            note += _freed_note_html(shortcut)
         return render(f"""
 <div class="card" style="width:100%;max-width:420px;margin:2rem auto">
   <h2>Remove {name_html}</h2>
@@ -7536,15 +7682,22 @@ def render_remove_confirm(appid, name, romfile):
 """, page_title=_hostname())
     romfile_html = html.escape(romfile)
     what = "game files" if "/selfsteam/recomps/" in romfile else "ROM file"
+    shortcut = next((s for s in create_webapp.list_gridge_shortcuts() if str(s["appid"]) == str(appid)), None)
+    freed = _freed_note_html(shortcut) if shortcut else ""
+    if _is_upload(romfile):
+        buttons = '<button type="submit" name="delete_file" value="1" class="btn" style="background:#c00;color:#fff">Remove shortcut and game file</button>'
+    else:
+        buttons = ('<button type="submit" class="btn">Remove shortcut only</button>'
+                   f'<button type="submit" name="delete_file" value="1" class="btn" style="background:#c00;color:#fff">Remove shortcut and delete {what}</button>')
     return render(f"""
 <div class="card" style="width:100%;max-width:420px;margin:2rem auto">
   <h2>Remove shortcut</h2>
   <p style="word-break:break-all;color:var(--text-dim)">{romfile_html}</p>
+  {freed}
   <form action="/shortcuts/remove" method="post" style="display:flex;flex-direction:column;gap:0.6rem">
     <input type="hidden" name="appid" value="{appid_html}">
     <input type="hidden" name="name" value="{name_html}">
-    <button type="submit" class="btn">Remove shortcut only</button>
-    <button type="submit" name="delete_file" value="1" class="btn" style="background:#c00;color:#fff">Remove shortcut and delete {what}</button>
+    {buttons}
   </form>
 </div>
 """, page_title=_hostname())
@@ -7722,12 +7875,16 @@ def _rd_url(state, picked=None, **over):
 
 def _rd_picked(app, params):
     picked = {}
+    # Opened from Edit or Updates: the files its setup was given last time.
+    noted = recomps.noted_inputs(app) if params.get("rd_edit_appid") else {}
     for item in recomps.shown_inputs(app):
         value = (params.get(f"inp_{item.get('id', 'game')}") or [""])[0]
         if value == "-":
             continue  # keys taken off: the picker shows, not the installed ones
         if value:
             picked[item.get("id", "game")] = value
+        elif item.get("id", "game") in noted:
+            picked[item.get("id", "game")] = noted[item.get("id", "game")]
         elif item.get("switch_keys"):
             # The keys Ryubing or Eden already use, until another is picked.
             installed = recomps.installed_switch_keys(item["switch_keys"])[0]
@@ -9104,6 +9261,7 @@ def _start_recomp_job(app, picked, name, art_urls):
             asset_paths = create_webapp.download_selected_assets(create_webapp.slugify(name), selections)
             _recomp_job_update(app_id, step="Adding shortcut")  # last point a cancel stops it
             pending_queue.add_custom(name, target, start_dir, launch_options, asset_paths, compat_tool=compat_tool)
+            updater.installed_elsewhere(f"recomp:{app_id}", recomps.installed_tag(app))
             _recomp_job_update(app_id, running=False, done=True, step="Done")
         except _Cancelled:
             _recomp_job_update(app_id, running=False, done=True, error="Cancelled", proc=None)
@@ -9146,6 +9304,7 @@ def _start_manual_recomp_job(app, start, name, art_urls, edit_appid="", edit_nam
             step("Adding shortcut")  # last point a cancel stops it
             _queue_edit_rename_cleanup({"rd_edit_appid": [edit_appid], "rd_edit_name": [edit_name]}, "rd", name)
             pending_queue.add_custom(name, f'"{target}"', f'"{os.path.dirname(target)}"', "", asset_paths)
+            updater.installed_elsewhere(f"recomp:{app_id}", recomps.installed_tag(app))
             _recomp_job_update(app_id, running=False, done=True, step="Done")
         except _Cancelled:
             _recomp_job_update(app_id, running=False, done=True, error="Cancelled")
@@ -9164,6 +9323,14 @@ def render_gallery(design="a"):
     pending_removal_appids = {
         str(item["appid"]) for item in pending_queue.all_items() if item.get("type") == "remove"
     }
+    # Shortcuts that are the last one on something they run on: their
+    # remove button goes by the confirm page, which says what else goes.
+    users = {}
+    for sc in shortcuts:
+        if str(sc.get("appid")) not in pending_removal_appids:
+            for k in _runner_keys(sc):
+                users.setdefault(k, set()).add(str(sc.get("appid")))
+    sole_users = {next(iter(a)) for a in users.values() if len(a) == 1}
     # Grouped by how each shortcut was made -- the same fields
     # _poster_card_html's Edit link already branches on -- in this order.
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
@@ -9188,19 +9355,19 @@ def render_gallery(design="a"):
     # columns the window fits.
     def cards(name, items):
         if name != "Games" or design == "b":
-            return "".join(_poster_card_html(s, pending_removal_appids, design) for s in items)
+            return "".join(_poster_card_html(s, pending_removal_appids, design, sole_users) for s in items)
         # One Games grid, kinds one after another (RetroArch, emulators,
         # recomps), a thin line in its colour before each kind.
         kinds = [("RetroArch", "retroarch", lambda s: s.get("ra_console") and not s.get("recomp")),
                  ("Emulators", "emulators", lambda s: s.get("em_emulator") and not s.get("recomp")),
                  ("Recomp/decomp", "recomp", lambda s: s.get("recomp"))]
         out = ""
-        for label, kind, test in kinds:
+        for _label, kind, test in kinds:
             mine = [s for s in items if test(s)]
             for n, sc in enumerate(mine):
-                card = _poster_card_html(sc, pending_removal_appids, design)
+                card = _poster_card_html(sc, pending_removal_appids, design, sole_users)
                 if n == 0:
-                    card = card.replace('class="shortcut-poster', f'style="--c:{_KIND_COLOURS[kind]}" title="{label}" class="shortcut-poster kind-start', 1)
+                    card = card.replace('class="shortcut-poster', f'style="--c:{_KIND_COLOURS[kind]}" class="shortcut-poster kind-start', 1)
                 out += card
         return out
 
@@ -10137,6 +10304,11 @@ class Handler(BaseHTTPRequestHandler):
             appid = (params.get("appid") or [""])[0]
             name = (params.get("name") or [""])[0]
             delete_file = bool(params.get("delete_file"))
+            if appid and not delete_file:
+                # An uploaded ROM lives hidden in SelfSteam's own folder:
+                # it goes with its shortcut, there is nothing to ask.
+                found = next((s for s in create_webapp.list_gridge_shortcuts() if str(s["appid"]) == appid), None)
+                delete_file = bool(found and _is_upload(found.get("ra_romfile") or found.get("em_romfile")))
             if appid:
                 # romfile is only ever looked up (and only ever deleted
                 # at commit time) when the user explicitly opted into it
