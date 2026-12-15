@@ -4246,6 +4246,64 @@ def installed_flathub_app_ids():
     return {line.strip() for line in result.stdout.splitlines() if line.strip()}
 
 
+def skip_gamescope_layer():
+    """Turns gamescope's Vulkan layer (XWayland bypass) off for every
+    installed Flatpak emulator SelfSteam supports, RetroArch included.
+    Qt-based emulators present through swapchains the layer never saw
+    created, and it then shows "QueuePresentKHR: Attempting to present
+    to a non-hooked swapchain" before the game starts (seen on RPCS3,
+    Ryubing and others on a Steam Machine). The layer's own manifest
+    honours DISABLE_GAMESCOPE_WSI=1; frames then go through XWayland,
+    which only costs HDR. A per-app user override, so shortcuts made
+    before this change are covered too. Cheap and idempotent."""
+    flatpak = host_exec.which("flatpak")
+    if not flatpak:
+        return
+    ids = {e["app_id"] for e in EMULATORS.values() if e.get("install_type") == "flathub" and e.get("app_id")}
+    ids.add("org.libretro.RetroArch")
+    for app_id in sorted(ids & installed_flathub_app_ids()):
+        subprocess.run(host_exec.wrap([flatpak, "override", "--user", "--env=DISABLE_GAMESCOPE_WSI=1", app_id]),
+                       capture_output=True)
+
+
+def fix_ryujinx_audio():
+    """Ryujinx-family emulators save "Dummy" as their audio backend when
+    sound fails to start on a first run, and keep it: games then run
+    silent for good (the Ryubing AppImage's config had it since its
+    first launch on a Steam Machine). SDL2 works on SteamOS, so a saved
+    Dummy is switched to SDL2 in every Ryujinx-family config SelfSteam
+    knows of. Only touches files that say Dummy; skipped while one of
+    them is running, since Ryujinx writes its config on exit."""
+    if _process_running("Ryujinx") or _process_running("Ryubing"):
+        return
+    paths = (
+        _flatpak_config_dir("io.github.ryubing.Ryujinx", "Ryujinx", "Config.json"),
+        _xdg_config_dir("Ryujinx", "Config.json"),
+        os.path.join(nextendo_root(), "Config.json"),
+    )
+    for path in paths:
+        try:
+            with open(path) as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or data.get("audio_backend") != "Dummy":
+            continue
+        data["audio_backend"] = "SDL2"
+        tmp = path + ".selfsteam-tmp"
+        with open(tmp, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+
+
+def _process_running(pattern):
+    # "[R]yujinx", not "Ryujinx": the flatpak-spawn carrying this pgrep
+    # has the pattern in its own command line and would match itself.
+    pattern = f"[{pattern[0]}]{pattern[1:]}"
+    result = subprocess.run(host_exec.wrap(["pgrep", "-f", pattern]), capture_output=True)
+    return result.returncode == 0
+
+
 def user_installed_flathub_app_ids():
     """The subset of installed_flathub_app_ids that this user can
     actually remove, i.e. the ones in the user installation rather than
@@ -4361,7 +4419,11 @@ def grant_permissions(name):
     emulator that was already installed (by SelfSteam or otherwise)
     before this permission gap was noticed, not just future installs."""
     entry = EMULATORS.get(name)
-    perms = entry.get("grant_permissions") if entry else None
+    if "Ryu" in name or name == LICHII_NAME or "Nextendo" in name:
+        fix_ryujinx_audio()
+    perms = list(entry.get("grant_permissions") or []) if entry else []
+    if entry and entry.get("install_type") == "flathub":
+        perms.append("--env=DISABLE_GAMESCOPE_WSI=1")  # see skip_gamescope_layer
     if not perms:
         return
     flatpak = host_exec.which("flatpak")

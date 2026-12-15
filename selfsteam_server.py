@@ -11263,6 +11263,8 @@ def main():
     threading.Thread(target=_check_preflight_update_on_selfsteam_version_change, daemon=True).start()
     if helium.installed():
         helium.install_addon()
+    threading.Thread(target=standalone_emulators.skip_gamescope_layer, daemon=True).start()
+    threading.Thread(target=standalone_emulators.fix_ryujinx_audio, daemon=True).start()
     updater.recomp_busy = lambda app_id: bool(_recomp_job(app_id).get("running"))
     threading.Thread(target=updater.run_forever, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
