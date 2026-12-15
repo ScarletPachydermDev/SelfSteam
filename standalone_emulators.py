@@ -4255,15 +4255,35 @@ def skip_gamescope_layer():
     Ryubing and others on a Steam Machine). The layer's own manifest
     honours DISABLE_GAMESCOPE_WSI=1; frames then go through XWayland,
     which only costs HDR. A per-app user override, so shortcuts made
-    before this change are covered too. Cheap and idempotent."""
+    before this change are covered too. Cheap and idempotent. An app
+    whose switch the player set themselves is skipped (see
+    _gamescope_layer_left_to_player)."""
     flatpak = host_exec.which("flatpak")
     if not flatpak:
         return
     ids = {e["app_id"] for e in EMULATORS.values() if e.get("install_type") == "flathub" and e.get("app_id")}
     ids.add("org.libretro.RetroArch")
     for app_id in sorted(ids & installed_flathub_app_ids()):
+        if _gamescope_layer_left_to_player(flatpak, app_id):
+            continue
         subprocess.run(host_exec.wrap([flatpak, "override", "--user", "--env=DISABLE_GAMESCOPE_WSI=1", app_id]),
                        capture_output=True)
+
+
+def _gamescope_layer_left_to_player(flatpak, app_id):
+    """True when the player has set the layer's switch for this app
+    themselves: DISABLE_GAMESCOPE_WSI to anything but 1 (e.g.
+    `flatpak override --user --env=DISABLE_GAMESCOPE_WSI=0 <app>`), or
+    ENABLE_GAMESCOPE_WSI=1. SelfSteam then leaves that app alone."""
+    result = subprocess.run(host_exec.wrap([flatpak, "override", "--user", "--show", app_id]),
+                            capture_output=True, text=True)
+    env = {}
+    for line in result.stdout.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            env[key.strip()] = value.strip()
+    disable = env.get("DISABLE_GAMESCOPE_WSI")
+    return (disable is not None and disable != "1") or env.get("ENABLE_GAMESCOPE_WSI") == "1"
 
 
 def fix_ryujinx_audio():
@@ -4423,7 +4443,9 @@ def grant_permissions(name):
         fix_ryujinx_audio()
     perms = list(entry.get("grant_permissions") or []) if entry else []
     if entry and entry.get("install_type") == "flathub":
-        perms.append("--env=DISABLE_GAMESCOPE_WSI=1")  # see skip_gamescope_layer
+        flatpak = host_exec.which("flatpak")
+        if flatpak and not _gamescope_layer_left_to_player(flatpak, entry["app_id"]):
+            perms.append("--env=DISABLE_GAMESCOPE_WSI=1")  # see skip_gamescope_layer
     if not perms:
         return
     flatpak = host_exec.which("flatpak")

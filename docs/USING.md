@@ -58,3 +58,26 @@ restarts Steam, since Steam only reads its shortcuts when it starts. A
   and so on), so same-named games on two consoles never share a save.
 - Each emulator keeps one shader cache, so a new shortcut for a game does
   not build its shaders again.
+
+### Emulator settings SelfSteam changes
+
+So games start straight into play with a controller, SelfSteam sets a few
+things in the emulators' own settings. Each one is set once or only when
+missing, so a choice you make in the emulator stays.
+
+- **Your game folder** is added to the game list of Dolphin, Ryubing,
+  Cemu and Flycast.
+- **Fullscreen**: Dolphin, M64Py and Nextendo open fullscreen.
+- **Dolphin** no longer asks to send usage statistics. The answer is no.
+- **Renderer**: xemu uses Vulkan, and so does Flycast when none is chosen.
+- **Sound**: Cemu is moved to Cubeb when it is set to a Windows-only
+  option. Ryujinx builds set to "Dummy" (no sound) are moved to SDL2.
+- **RetroArch**, once only: a controller button combo opens the menu,
+  and the game is saved when you quit and loaded when you start it.
+- **Folder access**: emulators that ship without it (gopher64) can read
+  your games.
+- **Gamescope layer**: Flatpak emulators run with
+  `DISABLE_GAMESCOPE_WSI=1`, which stops a "non-hooked swapchain" Vulkan
+  dialog at start. It costs HDR. To keep the layer for one emulator, run
+  `flatpak override --user --env=DISABLE_GAMESCOPE_WSI=0 <app id>` and
+  SelfSteam leaves that emulator alone.
