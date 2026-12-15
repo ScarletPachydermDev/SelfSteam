@@ -51,6 +51,7 @@ flatpak install --user https://raw.githubusercontent.com/ScarletPachydermDev/Sel
 - Emulators installed both as Flatpak and AppImage keep separate saves.
 - Controllers in emulators need setting up once, to solve that I added the optional [Preflight](https://github.com/ScarletPachydermDev/Preflight) toggle.
 - Linux on x86_64 (x64) only, no Windows or macOS: built for the Steam Deck and Steam Machine, and the emulators and AppImages it installs are x86_64 builds.
+- Recomps: most setups were tested, but with thousands of them some may still fail to install. If one gives you an error, please [open an issue](https://github.com/ScarletPachydermDev/SelfSteam/issues).
 - Tested on SteamOS (Steam Deck, Steam Machine). Other gamescope sessions (Bazzite, ChimeraOS) should work but are less tested.
 
 ## AI disclosure
