@@ -26,6 +26,31 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.0" date="2026-12-15">
+      <description>
+        <ul>
+          <li>Recomps and decomps: a new Add recomp/decomp page built on RecompLauncher's catalog, with Easy Setup recomps and the rest in one list, search over every console, player reports and links to each game's page</li>
+          <li>Recomps: your game copy is checked as you pick it (No-Intro for ROMs, Redump for discs, region and version), inside zip, 7z and rar too; Xbox discs are read directly</li>
+          <li>Recomps: Switch ones take an NSP or XCI plus its update and unpack them with your prod.keys; ones using RecompLauncher's shared keys can be created, such as Metroid Prime 4 and TotK</li>
+          <li>Recomps: PC ones take the game's discs; Windows-only builds run through Proton; collections get one shortcut to their own launcher</li>
+          <li>Recomps: each game's own settings can be changed from SS; Manual Setup tab for recomps without Easy Setup; ones that cannot run on Linux are greyed out</li>
+          <li>RetroArch and Emulators tabs say when a picked ROM has a recomp, linking to it</li>
+          <li>Updates: SS keeps the emulators, apps, RetroArch cores, recomps and Preflight it installed up to date, daily or by hand, from a sidebar on Home's right edge listing versions and the games each one runs</li>
+          <li>Home: games in one grid grouped by kind, five coloured add cards with an info button, hovering a poster shows its file and emulator or its URL</li>
+          <li>Removing a game's last shortcut also removes the emulator, core or Helium it used, keeping settings and saves; an uploaded game is deleted with its shortcut; removing an app's shortcut asks whether to uninstall it</li>
+          <li>Emulators: one list with coloured Flathub and AppImage labels; Lichii and xbased added; Preflight works with every emulator</li>
+          <li>Emulators: no more Vulkan layer dialog at start; Ryujinx set to no sound is moved to SDL</li>
+          <li>Uploads run in the background with progress, and other files can be picked meanwhile</li>
+          <li>Nextendo is hidden since the service shut down; existing shortcuts still work</li>
+          <li>Apps: Flatpark source with categories and search; XJAUS, Lichii and xbased AppImages</li>
+          <li>URL: every site opens in Helium, with a DRM checkbox, and can be used with any controller</li>
+          <li>Dark mode no longer flashes white between pages</li>
+          <li>Fixed: login said Wrong code after signing in</li>
+          <li>Fixed: a new shortcut could replace another after a removal</li>
+          <li>Install with one .flatpakref</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.38" date="2026-11-18">
       <description>
         <ul>

@@ -13,12 +13,13 @@ Azahar, BigPEmu, Cemu, Dolphin, DuckStation, Eden, Flycast, gopher64,
 Lichii, M64Py, melonDS, PCSX2, Play!, PPSSPP, Rosalie's Mupen GUI, RPCS3, Ryubing
 (and Ryubing Canary), shadPS4, Vita3K, Wheel Wizard, xbased, xemu, Xenia Canary.
 
-Every one of them except Lichii and xbased can use [Preflight](https://github.com/ScarletPachydermDev/Preflight)
+Every one of them can use [Preflight](https://github.com/ScarletPachydermDev/Preflight)
 for controllers.
 
 ### Nextendo
 
-The Emulators tab's third source, beside Flathub and AppImage, installs the
+Hidden since the Nextendo service shut down; shortcuts made with it still
+open and edit. The Emulators tab's third source, beside Flathub and AppImage, installs the
 [Nextendo Network](https://nextendo.network) builds, which have their own
 accounts and online play: Ryujinx Nextendo and Citron Nextendo, both kept in
 their own portable folders. On a game's first launch SelfSteam takes the
@@ -66,14 +67,22 @@ Each console with the cores SelfSteam offers for it:
 
 ## Apps tab
 
-Any app on Flathub, plus these AppImages, installed from their own GitHub
-releases: 240-MP, Minigalaxy, Quiver Launcher, RecompLauncher, Xodus Nexus.
+Any app on Flathub or [Flatpark](https://flatpark.org), plus these
+AppImages, installed from their own GitHub releases: 240-MP, Lichii,
+Minigalaxy, Quiver Launcher, RecompLauncher, xbased, XJAUS, Xodus Nexus.
 
-The Flatpaks source has apps that are not on Flathub but ship a `.flatpak`
-bundle on GitHub: Archivist (an archive.org browser) and Deck Video Player.
-They install and run like any Flatpak.
+The AppImages source also has apps that are not on Flathub but ship a
+`.flatpak` bundle on GitHub: Archivist (an archive.org browser) and Deck
+Video Player. They install and run like any Flatpak.
 
 ## URL tab
 
-Any website or streaming service, opened in a browser in its own fullscreen
-window.
+Any website or streaming service, opened in Helium in its own fullscreen
+window, usable with any controller.
+
+## Recomp/decomp tab
+
+Recomps and decomps listed by [RecompLauncher](https://recomplauncher.com)
+that run on Linux, natively or through Proton when only a Windows build
+exists. Ones that cannot run on Linux are greyed out as "Not Linux
+compatible".

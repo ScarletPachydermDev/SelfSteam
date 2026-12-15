@@ -22,12 +22,15 @@
 + Web UI running from your Steam Deck / Steam Machine in game mode, desktop mode is only needed to install app
 + Screen code authentication
 + Install emulators from flathub and appimages from developers source
-+ Nextendo Network builds (Ryujinx and Citron) for online play, signed in on first launch
++ Recomps and decomps from [RecompLauncher](https://recomplauncher.com)'s catalog: your game copy is checked as you pick it, then SS sets it up and adds the shortcut
++ Keeps the emulators, apps, RetroArch cores and recomps it installed up to date, daily or by hand, from an Updates sidebar on Home
++ Removing a game's last shortcut also removes the emulator or core it used, keeping settings and saves
++ Websites open in Helium and can be used with any controller
 + Auto update flatpak
 + Convert .nsz Switch roms to .nsp automatically so Ryujinx/Eden can load them
 + Automatic overscan cropping for N64 games in RetroArch
 + 3D consoles at RetroArch and at Emulators tab render at 1080p by default (one step lower on a Steam Deck). A resolution you set yourself is never overridden.
-+ Optional [preflight](https://github.com/ScarletPachydermDev/Preflight) toggle to make controllers work without having the need to get into emulator settings.
++ Optional [preflight](https://github.com/ScarletPachydermDev/Preflight) toggle, for every emulator, to make controllers work without having the need to get into emulator settings.
   
 <!-- ## To be done
 - [ ] App icon

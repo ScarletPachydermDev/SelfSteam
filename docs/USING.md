@@ -18,20 +18,53 @@
 ## Home
 
 - **Add new shortcut** opens the tabs below.
-- Your shortcuts are grouped into **Games** (RetroArch and Emulators tab),
-  **Sites**, **Apps**, and **Others** (shortcuts added in Steam itself).
+- Your shortcuts are grouped into **Games** (RetroArch, emulator and recomp
+  games in one grid, each kind after a line in its colour), **Sites**,
+  **Apps**, and **Manually added** (shortcuts added in Steam itself).
 - Each poster has **Edit** (back to the tab it was made with, filled in) and
-  **Remove**.
+  **Remove**. Hovering a poster shows its file and emulator, its site's
+  address, or the app's package.
+
+### Removing a shortcut
+
+- Removing the last game that uses an emulator, RetroArch core or Helium
+  removes that program too. Its settings and saves stay, so adding a game
+  again brings everything back. The Remove page tells you before.
+- A game you uploaded is deleted with its shortcut: the button reads
+  **Remove shortcut and game file**.
+- Removing an app's shortcut asks whether to uninstall the app too.
+
+## Updates
+
+The flap on Home's right edge opens the Updates sidebar. It lists what
+SelfSteam installed (emulators, apps, RetroArch and its cores, recomps,
+Preflight) with the version installed, the new one when there is one, and
+the games each one runs. **Update all**, **Check for updates** and an
+**Automatic updates** switch (daily) are at the top. A recomp that has to be
+recompiled for its update links to its setup page with your files already
+picked.
 
 ## Tabs
 
-- **URL**: a website or streaming service, opened fullscreen in a browser.
-- **Apps**: Flathub apps and a few AppImages. Installed for you if needed.
+- **URL**: a website or streaming service, opened fullscreen in Helium.
+  Tick DRM for services that need it. A small SelfSteam extension lets any
+  controller move around the site.
+- **Apps**: Flathub, Flatpark and a few AppImages. Installed for you if
+  needed.
 - **RetroArch**: pick a console and upload or pick a ROM. SelfSteam installs
   RetroArch and the core, and any BIOS files you upload.
 - **Emulators**: pick an emulator and a game. Upload keys and firmware where
   the emulator needs them, and DLC and updates for Switch and PS4 games.
   Optional **Preflight** toggle for controllers.
+- **Recomp/decomp**: native PC versions of console games, from
+  RecompLauncher's catalog. Pick a game and give it your copy: SelfSteam
+  checks it is the right one (region and version), sets the recomp up and
+  adds the shortcut. Each game's own settings can be changed from the page
+  or the shortcut's Edit. Recomps without Easy Setup are on the Manual
+  Setup tab.
+
+When a ROM picked on the RetroArch or Emulators tab has a recomp, a card
+under it links there.
 
 Artwork comes from SteamGridDB; you can pick other images before creating
 the shortcut.
