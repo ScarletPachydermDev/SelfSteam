@@ -17,7 +17,7 @@ Functions:
   items() -- the list as of the last check, for the page.
   status() -- what is being done right now.
   waiting() -- how many updates could be installed.
-  check_now() / update_now(keys=None) / go_back(key) -- by hand; False when busy.
+  check_now() / update_now(keys=None) -- by hand; False when busy.
   forget(key) -- drop one from the list (its version is checked next time).
   run_forever() -- the daily part, its own thread.
 """
@@ -424,21 +424,17 @@ def status():
 def items():
     """(items, when they were checked, error of the last job)"""
     data = _load()
-    held = config.get_held_updates()
-    out = [{**i, "held": i["key"] in held} for i in data.get("items") or []]
+    out = list(data.get("items") or [])
     return out, data.get("checked"), data.get("error") or ""
 
 
 def _can_update(item):
-    return bool(item.get("available")) and not item["held"] and not item.get("blocked") and item["key"] != SELFSTEAM_KEY
+    return bool(item.get("available")) and not item.get("blocked") and item["key"] != SELFSTEAM_KEY
 
 
 def waiting():
-    return sum(1 for i in items()[0] if i.get("available") and not i["held"])
-
-
-def held(key):
-    return key in config.get_held_updates()
+    """Recomps needing their setup again count too: they are waiting on the player."""
+    return sum(1 for i in items()[0] if i.get("available"))
 
 
 def check_now():
@@ -449,24 +445,6 @@ def update_now(keys=None):
     """keys, or everything that can be updated on its own."""
     keys = [i["key"] for i in items()[0] if _can_update(i)] if keys is None else keys
     return _start("Starting", lambda: _update(keys))
-
-
-def go_back(key):
-    """The version before, which is then held: it would be replaced again
-    the next day otherwise."""
-    kind, _, rest = key.partition(":")
-    if kind not in ("emulator", "appimage"):
-        raise ValueError(key)
-
-    def work():
-        path = standalone_emulators.binary_path(rest) if kind == "emulator" else appimage_apps.binary_path(rest)
-        left = release_files.installed_version(path)
-        release_files.restore_previous(path)
-        config.set_held_update(key, True)
-        _set_item(key, installed=release_files.installed_version(path), previous=None, available=left or "newer version",
-                  error="")
-
-    return _start("Going back", work)
 
 
 def forget(key):

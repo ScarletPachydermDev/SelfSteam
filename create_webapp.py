@@ -859,6 +859,22 @@ def find_grid_image_for_appid(appid):
     return None
 
 
+def find_grid_icon_for_appid(appid):
+    """The shortcut's own icon ({appid}_icon.*) from any Steam user's grid
+    dir, or None. Used by Home's Updates sidebar."""
+    root = steam_paths.find_steam_root()
+    userdata = os.path.join(root, "userdata")
+    if not os.path.isdir(userdata):
+        return None
+    for uid in os.listdir(userdata):
+        if uid.isdigit():
+            matches = glob.glob(os.path.join(userdata, uid, "config", "grid",
+                                             GRID_FILENAMES["icon"].format(appid=appid, ext=".*")))
+            if matches:
+                return matches[0]
+    return None
+
+
 def thumbnail_for_appid(appid):
     """A small, cached webp copy of appid's own vertical grid image, for
     the gallery to serve instead of Steam's real (often multi-MB, full

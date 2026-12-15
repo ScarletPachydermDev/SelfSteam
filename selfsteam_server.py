@@ -111,7 +111,7 @@ import updater
 #     render_remove_confirm/render_gallery -- top-level pages besides /new.
 #   _queue_edit_rename_cleanup -- cleans up an old shortcut entry when an edit renames it.
 #   _poster_card_html -- one shortcut's card on the gallery.
-#   render_updates/_updates_list_html -- what updater.py keeps up to date.
+#   _updates_flap_html/_updates_list_html -- Home's Updates sidebar, what updater.py keeps up to date.
 #
 # Background commit:
 #   _run_commit_in_background -- the actual Steam-stop/write/restart work, run off-thread.
@@ -811,27 +811,48 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
 .drm-choice a { color: var(--accent); }
 /* Updates page, and the link to it on Home. */
-.gallery-title-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.updates-link { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem; border-radius: 999px; font-size: 0.9rem;
-  font-weight: 600; text-decoration: none; color: var(--text); background: var(--card-bg); border: 1px solid var(--border); }
-.updates-count { min-width: 1.3rem; padding: 0.1rem 0.35rem; border-radius: 999px; background: var(--accent); color: var(--accent-text);
-  font-size: 0.75rem; text-align: center; box-sizing: border-box; }
-.updates-page { width: 100%; max-width: 800px; margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1rem; }
-.updates-page .card { flex: none; overflow: visible; }
-.updates-page button { width: auto; }
-.updates-page button:disabled { opacity: 0.45; cursor: default; }
-.updates-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
-.updates-status { flex: 1 1 12rem; font-size: 0.85rem; color: var(--text-dim); }
-.updates-row { display: flex; align-items: center; gap: 0.8rem; padding: 0.6rem 0.8rem; border-radius: 8px; background: #f3f3f3; }
-.updates-row:nth-child(even) { background: #ececec; }
-.updates-rows { display: flex; flex-direction: column; gap: 0.35rem; }
-.updates-info { font-size: 0.8rem; color: var(--text-dim); overflow-wrap: anywhere; }
-.updates-info.new { color: var(--success-text); font-weight: 600; }
-.updates-info.bad { color: #c0392b; }
-.updates-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
-.updates-side button, .updates-side a.btn { width: auto; padding: 0.4rem 0.9rem; font-size: 0.8rem; border-radius: 8px; }
-.updates-hold { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-dim); cursor: pointer; }
-.updates-back { padding: 0 !important; background: none; color: var(--accent); font-size: 0.75rem !important; font-weight: 600; }
+.upd-flap { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 60; width: auto; padding: 0.9rem 0.45rem;
+  border-radius: 10px 0 0 10px; background: var(--accent); color: var(--accent-text); font-size: 0.85rem; font-weight: 600;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+.upd-flap { transition: transform 0.25s ease; }
+body.upd-open .upd-flap { z-index: 90; transform: translate(calc(-1 * min(22rem, 88vw)), -50%); }
+.upd-flap-text { writing-mode: vertical-rl; transform: rotate(180deg); display: inline-flex; align-items: center; gap: 0.45rem; }
+.upd-count { min-width: 1.3rem; padding: 0.35rem 0.1rem; border-radius: 999px; background: var(--accent-text); color: var(--accent);
+  font-size: 0.75rem; text-align: center; }
+.upd-flap.busy { background: #2f7a3d; }
+.upd-dots::after { content: "…"; animation: upd-blink 1.2s infinite; }
+@keyframes upd-blink { 50% { opacity: 0.2; } }
+.upd-shade { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.3); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.upd-panel { position: fixed; top: 0; bottom: 0; right: 0; z-index: 80; width: 22rem; max-width: 88vw; overflow-y: auto;
+  background: var(--card-bg); box-shadow: -2px 0 16px rgba(0,0,0,0.25); padding: 1rem; box-sizing: border-box;
+  transform: translateX(105%); transition: transform 0.25s ease; visibility: hidden; }
+body.upd-open .upd-panel { transform: none; visibility: visible; }
+body.upd-open .upd-shade { opacity: 1; pointer-events: auto; }
+.upd-auto { display: flex; gap: 0.6rem; align-items: flex-start; font-weight: 600; cursor: pointer; }
+.upd-auto input { width: auto; margin-top: 0.2rem; }
+.upd-auto small { display: block; font-weight: 400; font-size: 0.75rem; color: var(--text-dim); }
+.upd-all { width: 100%; margin-top: 0.8rem; }
+.upd-panel button:disabled { opacity: 0.45; cursor: default; }
+.upd-status { font-size: 0.75rem; color: var(--text-dim); margin: 0.4rem 0 0.2rem; }
+.upd-status .bad, .upd-note.bad { color: #c0392b; }
+.upd-group { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); margin: 1.1rem 0 0.3rem; }
+.upd-item { padding: 0.45rem 0; border-bottom: 1px solid var(--border); }
+.upd-row { display: flex; align-items: center; gap: 0.6rem; }
+.upd-icon { width: 32px; height: 32px; flex: none; border-radius: 6px; object-fit: contain; }
+.upd-text { flex: 1; min-width: 0; }
+.upd-name { font-weight: 600; font-size: 0.9rem; overflow-wrap: anywhere; }
+.upd-badge { margin-left: 0.4rem; padding: 0.05rem 0.4rem; border-radius: 999px; background: var(--bg); color: var(--text-dim);
+  font-size: 0.65rem; font-weight: 600; vertical-align: middle; }
+.upd-ver { font-size: 0.75rem; color: var(--text-dim); overflow-wrap: anywhere; }
+.upd-new { color: var(--success-text); font-weight: 600; }
+.upd-note { display: block; font-size: 0.75rem; color: var(--accent); }
+.upd-btn { width: auto; padding: 0.35rem 0.8rem; font-size: 0.8rem; border-radius: 8px; }
+.upd-subs { margin: 0.3rem 0 0 1rem; padding-left: 0.8rem; border-left: 2px solid var(--border); }
+.upd-subs .upd-item:last-child { border-bottom: none; }
+.upd-subs .upd-icon { width: 26px; height: 26px; }
+.upd-games { list-style: none; margin: 0.3rem 0 0 1rem; padding: 0 0 0 0.8rem; border-left: 2px solid var(--border); }
+.upd-games li { display: flex; align-items: center; gap: 0.5rem; padding: 0.15rem 0; font-size: 0.8rem; }
+.upd-games img, .upd-games li > span:first-child { width: 22px; height: 22px; flex: none; border-radius: 4px; object-fit: cover; }
 /* RA tab's own console picker -- a dropdown (click trigger, pick from
    an opened panel) rather than a whole-card click, but each row inside
    the panel is the same .apps-card markup as the Apps/URL-tab pickers
@@ -7028,151 +7049,224 @@ def render_pending():
     return render(body, page_title=_hostname())
 
 
-def _updates_link_html():
-    n = updater.waiting()
-    count = f'<span class="updates-count">{n}</span>' if n else ""
-    return f'<a class="updates-link" href="/updates">Updates{count}</a>'
-
-
 _UPDATE_GROUPS = ("Emulators", "RetroArch", "Recomps and decomps", "Apps", "Browser", "SelfSteam")
 
 
-def _updates_row_html(item, status):
+def _update_key_for_shortcut(s, known):
+    """Which Updates item a shortcut runs on, or None."""
+    exe = (s.get("exe") or "").strip().strip('"')
+    root = recomps.RECOMPS_DIR + os.sep
+    if exe.startswith(root):
+        return f"recomp:{exe[len(root):].partition(os.sep)[0]}"
+    if s.get("em_emulator"):
+        entry = standalone_emulators.EMULATORS.get(s["em_emulator"]) or {}
+        if entry.get("install_type") == "flathub":
+            return f"flatpak:{entry['app_id']}"
+        return f"emulator:{s['em_emulator']}"
+    if s.get("ra_console"):
+        try:
+            tokens = shlex.split(s.get("launch_options") or "")
+            core = os.path.basename(tokens[tokens.index("-L") + 1])
+        except (ValueError, IndexError):
+            return None
+        return f"core:{core.removesuffix('_libretro.so')}"
+    if s.get("url"):
+        return "helium"
+    if s.get("apps_app_id"):
+        for kind in ("bundle", "appimage", "flatpak"):
+            if f"{kind}:{s['apps_app_id']}" in known:
+                return f"{kind}:{s['apps_app_id']}"
+    return None
+
+
+_RETROARCH_ICON = f"https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{retroarch_cores.RETROARCH_APP_ID}.png"
+
+
+def _update_badge(key):
+    kind, _, rest = key.partition(":")
+    if kind == "emulator":
+        path = standalone_emulators.binary_path(rest) or ""
+        return "AppImage" if path.lower().endswith(".appimage") else "Download"
+    return {"flatpak": "Flatpak", "bundle": "Flatpak", "appimage": "AppImage", "helium": "AppImage",
+            "core": "Core"}.get(kind, "")
+
+
+def _newer_label(item):
+    """The new version, or "new build" when its number is not higher:
+    Flathub sometimes lists a new build under a lower version (Wheel
+    Wizard 2.6.9 offered as 2.6.4)."""
+    def nums(v):
+        return [int(n) for n in re.findall(r"\d+", v or "")]
+    new, now = item["available"], item.get("installed") or ""
+    if nums(new) and nums(now) and nums(new) <= nums(now):
+        return "new build"
+    return new
+
+
+_UPDATE_ICONS = {updater.SELFSTEAM_KEY: "/vendor/selfsteam-logo.svg", "preflight": "/vendor/favicon.png"}
+
+
+def _updates_item_html(item, games, status, subs=""):
     key = html.escape(item["key"], quote=True)
-    icon = (f'<img class="apps-card-icon" src="{html.escape(item["icon"], quote=True)}" alt="" loading="lazy" '
-            f'onerror="this.style.visibility=\'hidden\'">' if item.get("icon") else '<span class="apps-card-icon" style="background:none"></span>')
-    version = html.escape(item.get("installed") or ("Older version" if item.get("available") else "Up to date"))
-    busy = " disabled" if status["running"] else ""
-    ours = item["key"] == updater.SELFSTEAM_KEY
-    button = ""
+    src = _RETROARCH_ICON if item["key"].startswith("core:") else _UPDATE_ICONS.get(item["key"], item.get("icon"))
+    icon = (f'<img class="upd-icon" src="{html.escape(src, quote=True)}" alt="" loading="lazy" '
+            f'onerror="this.style.visibility=\'hidden\'">' if src else '<span class="upd-icon"></span>')
+    badge = _update_badge(item["key"])
+    badge = f'<span class="upd-badge">{badge}</span>' if badge else ""
+    now = html.escape(item.get("installed") or ("Older version" if item.get("available") else "Up to date"))
+    button = note = ""
     if status["running"] and status["key"] == item["key"]:
-        info = '<div class="updates-info new">Updating&hellip;</div>'
+        version = f'{now} <span class="upd-new">updating&hellip;</span>'
     elif item.get("available"):
-        arrow = f'{version} &rarr; {html.escape(item["available"])}'
+        version = f'{now} <span class="upd-new">&rarr; {html.escape(_newer_label(item))}</span>'
         if item.get("blocked"):
-            info = f'<div class="updates-info new">{arrow}</div><div class="updates-info">Not automatic: {html.escape(item["blocked"])}</div>'
             rid = urllib.parse.quote(item["key"].partition(":")[2])
-            button = f'<a class="btn" href="/recomps?rd_game={rid}">Open its page</a>'
+            note = f'<a class="upd-note" href="/recomps?rd_game={rid}">Needs its setup again</a>'
         else:
-            info = f'<div class="updates-info new">{arrow}</div>'
-            if ours:
-                info += '<div class="updates-info">Only updated by hand: SelfSteam restarts, this page comes back on its own</div>'
-            button = f'<button type="button" data-do="update" data-key="{key}"{busy}>Update</button>'
+            busy = " disabled" if status["running"] else ""
+            button = f'<button type="button" class="upd-btn" data-do="update" data-key="{key}"{busy}>Update</button>'
     else:
-        day = f', updated {time.strftime("%d %b", time.localtime(item["updated"]))}' if item.get("updated") else ""
-        info = f'<div class="updates-info">{version}{day}</div>'
+        version = now
     if item.get("error"):
-        info += f'<div class="updates-info bad">{html.escape(item["error"])}</div>'
-    back = ""
-    if item.get("previous") is not None:
-        to = f' to {html.escape(item["previous"])}' if item["previous"] else " to previous version"
-        back = f'<button type="button" class="updates-back" data-do="back" data-key="{key}"{busy}>Go back{to}</button>'
-    hold = "" if ours else (f'<label class="updates-hold"><input type="checkbox" autocomplete="off" data-do="hold" data-key="{key}"'
-                            f'{" checked" if item["held"] else ""}>Keep this version</label>')
-    return (f'<div class="updates-row">{icon}<div class="apps-card-text"><div class="apps-card-name">{html.escape(item["name"])}</div>'
-            f'{info}{back}</div><div class="updates-side">{button}{hold}</div></div>')
+        note += f'<div class="upd-note bad">{html.escape(item["error"])}</div>'
+    kids = "".join(
+        f'<li>{"<img src=/grid-icon/" + str(g["appid"]) + " alt loading=lazy onerror=this.style.visibility=&quot;hidden&quot;>" if g.get("appid") is not None else "<span></span>"}'
+        f'<span>{html.escape(g["name"])}</span></li>' for g in games)
+    kids = (f'<div class="upd-subs">{subs}</div>' if subs else "") + (f'<ul class="upd-games">{kids}</ul>' if kids else "")
+    return (f'<div class="upd-item"><div class="upd-row">{icon}<div class="upd-text">'
+            f'<div class="upd-name">{html.escape(item["name"])}{badge}</div><div class="upd-ver">{version}</div>{note}</div>'
+            f'{button}</div>{kids}</div>')
 
 
 def _updates_list_html():
-    """Everything on the page that changes while updates run."""
+    """The sidebar's contents: everything that changes while updates run."""
     items, checked, error = updater.items()
     status = updater.status()
-    n = sum(1 for i in items if i.get("available") and not i["held"] and not i.get("blocked") and i["key"] != updater.SELFSTEAM_KEY)
+    known = {i["key"] for i in items}
+    games = {}
+    for s in updater._shortcuts():
+        k = _update_key_for_shortcut(s, known)
+        if k in known:
+            games.setdefault(k, []).append(s)
+    n = sum(1 for i in items if updater._can_update(i))
     if status["running"]:
         line = html.escape(status["step"]) + "&hellip;"
     elif error:
-        line = f'<span class="updates-info bad">{html.escape(error)}</span>'
+        line = f'<span class="bad">{html.escape(error)}</span>'
     elif checked:
         line = f'Checked {time.strftime("%d %b, %H:%M", time.localtime(checked))}'
     else:
         line = "Not checked yet"
-    busy = " disabled" if status["running"] else ""
     none = " disabled" if status["running"] or not n else ""
+    def order(rows):
+        return sorted(rows, key=lambda i: (not i.get("available"), i["name"].lower()))
+
+    def parent_of(i):
+        if i["key"].startswith("core:"):
+            return f"flatpak:{retroarch_cores.RETROARCH_APP_ID}"
+        if i["key"] == "preflight":
+            return updater.SELFSTEAM_KEY
+        return None
+
+    children = {}
+    for i in items:
+        if parent_of(i) in known:
+            children.setdefault(parent_of(i), []).append(i)
     groups = ""
     for group in _UPDATE_GROUPS:
-        mine = sorted((i for i in items if i["group"] == group), key=lambda i: (not i.get("available"), i["name"].lower()))
+        mine = order(i for i in items if i["group"] == group and parent_of(i) not in known)
         if mine:
-            groups += (f'<div class="card"><h2>{group}</h2><div class="updates-rows">'
-                       f'{"".join(_updates_row_html(i, status) for i in mine)}</div></div>')
-    return f"""
-<div class="updates-actions">
-  <span class="updates-status">{line}</span>
-  <button type="button" class="secondary" data-do="check"{busy}>Check now</button>
-  <button type="button" data-do="all"{none}>Update all{f" ({n})" if n else ""}</button>
-</div>
-{groups}"""
+            groups += f'<h3 class="upd-group">{group}</h3>' + "".join(
+                _updates_item_html(i, [] if group == "Apps" else games.get(i["key"], []), status,
+                                   "".join(_updates_item_html(c, games.get(c["key"], []), status)
+                                           for c in order(children.get(i["key"], []))))
+                for i in mine)
+    return (f'<button type="button" class="upd-all" data-do="all"{none}>Update all{f" ({n})" if n else ""}</button>'
+            f'<div class="upd-status">{line}</div>{groups}')
+
+
+def _updates_flap_label():
+    if updater.status()["running"]:
+        return 'Updating<span class="upd-dots"></span>'
+    n = updater.waiting()
+    return f'Updates<span class="upd-count">{n}</span>' if n else "Updates"
 
 
 _UPDATES_JS = """<script>
 (function () {
-  var list = document.getElementById("selfsteam-updates");
-  var timer = null;
+  var panel = document.getElementById("upd-panel"), list = document.getElementById("selfsteam-updates");
+  var flap = document.getElementById("upd-flap"), timer = null;
   function show(s) {
     if (list.dataset.html !== s.html) { list.innerHTML = s.html; list.dataset.html = s.html; }
+    flap.querySelector(".upd-flap-text").innerHTML = s.flap;
+    flap.classList.toggle("busy", s.running);
     clearTimeout(timer);
     if (s.running) timer = setTimeout(poll, 1500);
   }
-  function poll() {
-    fetch("/updates/status").then(function (r) { return r.json(); }).then(show)
+  function poll(opening) {
+    fetch("/updates/status" + (opening ? "?open=1" : "")).then(function (r) { return r.json(); }).then(show)
       .catch(function () { timer = setTimeout(poll, 3000); });
   }
   function send(what, key, on) {
     fetch("/updates/do", {method: "POST", body: new URLSearchParams({what: what, key: key || "", on: on ? "1" : ""})})
       .then(function (r) { return r.json(); }).then(show).catch(poll);
   }
-  list.addEventListener("click", function (e) {
+  function open(on) {
+    document.body.classList.toggle("upd-open", on);
+    panel.setAttribute("aria-hidden", on ? "false" : "true");
+    if (on) { poll(true); var f = panel.querySelector("input,button:not([disabled])"); if (f) f.focus(); }
+    else flap.focus();
+  }
+  flap.addEventListener("click", function () { open(!document.body.classList.contains("upd-open")); });
+  document.getElementById("upd-shade").addEventListener("click", function () { open(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && document.body.classList.contains("upd-open")) open(false);
+  });
+  panel.addEventListener("click", function (e) {
     var b = e.target.closest("button[data-do]");
     if (b) { b.disabled = true; send(b.dataset.do, b.dataset.key); }
-  });
-  list.addEventListener("change", function (e) {
-    if (e.target.dataset.do === "hold") send("hold", e.target.dataset.key, e.target.checked);
   });
   document.getElementById("selfsteam-updates-auto").addEventListener("change", function (e) {
     send("auto", "", e.target.checked);
   });
-  poll();
+  if (location.hash === "#updates") open(true);
+  else if (flap.classList.contains("busy")) poll();
 })();
 </script>"""
 
 
-def render_updates():
+def _updates_flap_html():
+    """Home's Updates flap on the right edge and the sidebar it opens over the page."""
     checked = " checked" if config.get_auto_updates() else ""
-    return render(f"""
-<div class="updates-page">
-  <div class="card">
-    <label class="drm-choice" style="margin:0">
-      <input type="checkbox" id="selfsteam-updates-auto" autocomplete="off"{checked}>
-      <span>Update automatically
-        <small>Once a day, when no game is running. Covers what SelfSteam installed and apps with a shortcut.
-        System-wide Flatpaks are left to Discover.</small></span>
-    </label>
-  </div>
-  <div id="selfsteam-updates" style="display:flex;flex-direction:column;gap:1rem">{_updates_list_html()}</div>
-</div>
-{_UPDATES_JS}""", page_title="Updates")
+    busy = " busy" if updater.status()["running"] else ""
+    return f"""
+<button type="button" id="upd-flap" class="upd-flap{busy}" aria-controls="upd-panel"><span class="upd-flap-text">{_updates_flap_label()}</span></button>
+<div id="upd-shade" class="upd-shade"></div>
+<aside id="upd-panel" class="upd-panel" aria-hidden="true" aria-label="Updates">
+  <label class="upd-auto"><input type="checkbox" id="selfsteam-updates-auto" autocomplete="off"{checked}>
+    <span>Update automatically<small>Once a day, when no game is running</small></span></label>
+  <div id="selfsteam-updates">{_updates_list_html()}</div>
+</aside>
+{_UPDATES_JS}"""
 
 
-def _updates_status():
+def _updates_status(opening=False):
+    if opening:
+        _, checked, _ = updater.items()
+        if not updater.status()["running"] and time.time() - (checked or 0) > 3600:
+            updater.check_now()
     status = updater.status()
-    return {"running": status["running"], "html": _updates_list_html()}
+    return {"running": status["running"], "html": _updates_list_html(), "flap": _updates_flap_label()}
 
 
 def _handle_updates(params):
     what, key, on = ((params.get(k) or [""])[0] for k in ("what", "key", "on"))
-    known = {i["key"] for i in updater.items()[0]}
     if what == "auto":
         config.set_auto_updates(on == "1")
-    elif what == "check":
-        updater.check_now()
     elif what == "all":
         updater.update_now()
-    elif key in known:
-        if what == "hold":
-            config.set_held_update(key, on == "1")
-        elif what == "update":
-            updater.update_now([key])
-        elif what == "back":
-            updater.go_back(key)
+    elif what == "update" and key in {i["key"] for i in updater.items()[0]}:
+        updater.update_now([key])
     return _updates_status()
 
 
@@ -9116,10 +9210,11 @@ def render_gallery(design="a"):
     )
     # Nothing at all to list: no title either, just the add card.
     gallery_html = f"""<div class="gallery-grid gallery-sections">
-  <div class="gallery-title-row"><h2 class="gallery-title">Non Steam shortcuts</h2>{_updates_link_html()}</div>
+  <h2 class="gallery-title">Non Steam shortcuts</h2>
   {sections_html}
 </div>""" if sections_html else ""
     return render(f"""
+{_updates_flap_html()}
 <div class="add-card-row add-card-row-4">
   <a class="add-card add-card-colour" href="/new#tab-url" style="--c:{_KIND_COLOURS['url']}">
     <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add streaming sites or webapps to game mode, additional setup for controller use could be needed.</span></span>
@@ -9716,6 +9811,22 @@ class Handler(BaseHTTPRequestHandler):
             })
             return
 
+        if parsed.path.startswith("/grid-icon/"):
+            appid = parsed.path[len("/grid-icon/"):]
+            path = create_webapp.find_grid_icon_for_appid(int(appid)) if appid.isdigit() else None
+            if not path:
+                self._serve_grid_image(appid)  # no icon: the poster
+                return
+            with open(path, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", self._IMAGE_CONTENT_TYPES.get(os.path.splitext(path)[1].lower(), "application/octet-stream"))
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
         if parsed.path.startswith("/grid-image/"):
             self._serve_grid_image(parsed.path[len("/grid-image/"):])
             return
@@ -9725,11 +9836,13 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/updates":
-            self._send_html(render_updates())
+            self.send_response(303)
+            self.send_header("Location", "/#updates")
+            self.end_headers()
             return
 
         if parsed.path == "/updates/status":
-            self._send_json(_updates_status())
+            self._send_json(_updates_status("open=1" in (parsed.query or "")))
             return
 
         if parsed.path == "/restarting":
@@ -10196,8 +10309,7 @@ class Handler(BaseHTTPRequestHandler):
             # Here and not at the Steam restart, so a failed download
             # shows up on Create. The first one takes a while.
             _set_install_step("Checking Helium" if helium.installed() else "Downloading Helium")
-            if not (helium.installed() and updater.held("helium")):
-                helium.update()
+            helium.update()
             _set_install_step("Setting up Helium")
             helium.prepare(config.get_helium_drm())
             _set_install_step("")
@@ -10509,7 +10621,7 @@ class Handler(BaseHTTPRequestHandler):
             # click for any given emulator being slow) -- already-
             # installed check short-circuits every time after that.
             was_already_installed = standalone_emulators.installed(em_emulator)
-            if was_already_installed and not updater.held(f"emulator:{em_emulator}") and standalone_emulators.binary_update_available(em_emulator):
+            if was_already_installed and standalone_emulators.binary_update_available(em_emulator):
                 # Unpacked over the old one; its user data stays.
                 _set_install_step(f"Updating {_em_display_name(em_emulator)}")
                 standalone_emulators.install(em_emulator)
