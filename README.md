@@ -70,6 +70,7 @@ SelfSteam doesn't vendor code from any of these, but real behavior/patterns here
 - **[mateussouzaweb/nicedeck](https://github.com/mateussouzaweb/nicedeck)**
 - **[Rhastago/NonSteamScraper](https://github.com/Rhastago/NonSteamScraper)**
 - **[dragoonDorise/EmuDeck](https://github.com/dragoonDorise/EmuDeck)**
+- **[elripalda/RecompLauncher](https://github.com/elripalda/RecompLauncher)**
 
 
 ## Donate
