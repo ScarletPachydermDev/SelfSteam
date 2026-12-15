@@ -39,6 +39,8 @@ _CACHE_FILE = os.path.join(os.path.expanduser("~"), ".cache", "selfsteam", "reco
 RECOMPS_DIR = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "recomps")
 _RELEASE_MARKER = ".selfsteam-release"
 _RELEASE_FILES = ".selfsteam-files.json"
+# The release its setup step last ran for.
+_SETUP_MARKER = ".selfsteam-setup"
 _UA = {"User-Agent": "SelfSteam"}
 
 CONSOLE_NAMES = {
@@ -65,6 +67,8 @@ _refreshing = False
 #   unsupported_reason(app) -- why SelfSteam cannot set it up yet, or None.
 #   check_rom(app, path) -- (ok, message) for a picked copy.
 #   install(app) -- downloads and unpacks the Linux release; returns the install folder.
+#   newer_release(app) -- the tag an update would install, or None.
+#   update(app, used) -- installs it when the shortcuts keep working, else NeedsSetup.
 #   shortcut_parts(app, install_dir, rom) -- (target, start_dir, launch_options).
 
 
@@ -274,13 +278,18 @@ def with_own_launcher(app):
     a Linux release is installed, the setup step, start and settings come
     from the file it ships. The inputs stay the catalog's: they are what
     the page asked for."""
-    if platform(app) != "linux" or not isinstance(app.get("launcher"), dict):
-        return app
     tag = installed_tag(app)
     if not tag:
         return app
+    return _with_launcher_of(app, install_dir(app), tag)
+
+
+def _with_launcher_of(app, folder, tag):
+    """app as the release in that folder describes it."""
+    if platform(app) != "linux" or not isinstance(app.get("launcher"), dict):
+        return app
     try:
-        own = _own_launcher(install_dir(app), tag)
+        own = _own_launcher(folder, tag)
     except OSError:
         own = None
     if not isinstance(own, dict) or not (own.get("start") or {}).get("program"):
@@ -1170,32 +1179,85 @@ def _zip_link(z, info, files):
         os.symlink(to, link)
 
 
+# Files a player or a game edits in place, which a new release would
+# otherwise put back as shipped.
+_CONFIG_FILES = (".ini", ".cfg", ".conf", ".toml", ".yaml", ".yml", ".json", ".xml")
+
+
+def _keep(old, new):
+    """One file of the old release into the new one, as a second name for
+    it, so the old folder stays whole until the new one takes its place."""
+    parent = os.path.dirname(new)
+    try:
+        os.makedirs(parent, exist_ok=True)
+    except (FileExistsError, NotADirectoryError):
+        return  # a file now has that folder's name
+    if os.path.isdir(new) and not os.path.islink(new):
+        return
+    if os.path.lexists(new):
+        os.remove(new)
+    if os.path.islink(old):
+        os.symlink(os.readlink(old), new)
+        return
+    try:
+        os.link(old, new)
+    except OSError:  # a drive without them
+        shutil.copy2(old, new)
+
+
 def _keep_added(old, new):
-    """Before an update replaces a release: files of the old one go, files
-    added since (saves, game files put in a folder the release ships) are
-    moved over. Only with the old release's file list; installs made
-    before it was kept are handled a whole folder at a time."""
+    """Before an update replaces a release: what was added since (saves,
+    game files, setup output) and settings changed since are carried over,
+    files of the old release are not. Installs made before the release's
+    file list was kept carry over everything the new one doesn't have."""
     try:
         with open(os.path.join(old, _RELEASE_FILES)) as f:
             shipped = set(json.load(f))
     except (OSError, ValueError):
-        return
-    for folder, _dirs, names in os.walk(old):
-        for n in names:
+        shipped = set()
+    try:
+        installed_at = os.path.getmtime(os.path.join(old, _RELEASE_MARKER))
+    except OSError:
+        installed_at = None
+    for folder, dirs, names in os.walk(old):
+        there = os.path.join(new, os.path.relpath(folder, old))
+        if not dirs and not names and not os.path.lexists(there):
+            os.makedirs(there, exist_ok=True)  # an empty folder can mean something ("portable")
+        for n in names + [d for d in dirs if os.path.islink(os.path.join(folder, d))]:
             path = os.path.join(folder, n)
             rel = os.path.relpath(path, old)
-            if rel in shipped:
-                if not os.path.lexists(os.path.join(new, rel)):
-                    os.remove(path)
-            elif rel not in (_RELEASE_MARKER, _RELEASE_FILES) and not os.path.lexists(os.path.join(new, rel)):
-                os.makedirs(os.path.dirname(os.path.join(new, rel)), exist_ok=True)
-                shutil.move(path, os.path.join(new, rel))
+            target = os.path.join(new, rel)
+            if rel in (_RELEASE_MARKER, _RELEASE_FILES):
+                continue
+            if os.path.lexists(target):
+                changed = (installed_at is not None and n.lower().endswith(_CONFIG_FILES) and n != "recomplauncher.json"
+                           and not n.startswith(".selfsteam") and not os.path.islink(path)
+                           and os.path.getmtime(path) > installed_at + 2)
+                if changed:
+                    _keep(path, target)
+            elif rel not in shipped:
+                _keep(path, target)
 
 
-def install(app, step=lambda _msg: None):
+_install_locks = {}
+
+
+def _install_lock(app_id):
+    with _lock:
+        return _install_locks.setdefault(app_id, threading.Lock())
+
+
+def install(app, step=lambda _msg: None, check=None):
     """Download the Linux release into its own folder, unless that
     release is already there. Unpacked beside the old folder and swapped
-    in only when complete, keeping the recomp's own data folder."""
+    in only when complete, keeping the recomp's own data folder.
+    check(folder, tag) sees the unpacked release first and can refuse it
+    by raising, which leaves the installed one as it was."""
+    with _install_lock(app["id"]):
+        return _install(app, step, check)
+
+
+def _install(app, step, check):
     release = _release(app)
     tag = release.get("tag_name") or ""
     dest = install_dir(app)
@@ -1252,26 +1314,123 @@ def install(app, step=lambda _msg: None):
         entries = os.listdir(files)
         if len(entries) == 1 and os.path.isdir(os.path.join(files, entries[0])):
             files = os.path.join(files, entries[0])
+        if check:
+            check(files, tag)
         # Keep what is not part of the release: saves (recompdata),
         # unpacked copies (rom) and game files taken out of a disc.
         release_files = sorted(os.path.relpath(os.path.join(folder, n), files)
-                               for folder, _dirs, names in os.walk(files) for n in names)
+                               for folder, dirs, names in os.walk(files)
+                               for n in names + [d for d in dirs if os.path.islink(os.path.join(folder, d))])
         if os.path.isdir(dest):
             _keep_added(dest, files)
-            for name in os.listdir(dest):
-                if name not in (_RELEASE_MARKER, _RELEASE_FILES) and not os.path.exists(os.path.join(files, name)):
-                    shutil.move(os.path.join(dest, name), os.path.join(files, name))
+            before = installed_tag(app)
+            if before and not os.path.exists(os.path.join(files, _SETUP_MARKER)):
+                with open(os.path.join(files, _SETUP_MARKER), "w") as f:
+                    f.write(before)
         with open(os.path.join(files, _RELEASE_MARKER), "w") as f:
             f.write(tag)
         with open(os.path.join(files, _RELEASE_FILES), "w") as f:
             json.dump(release_files, f)
         if os.path.exists(dest):
-            shutil.rmtree(dest)
-        shutil.move(files, dest)
+            replaced = os.path.join(work, "replaced")
+            os.rename(dest, replaced)
+            try:
+                os.rename(files, dest)
+            except OSError:
+                os.rename(replaced, dest)
+                raise
+        else:
+            shutil.move(files, dest)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     os.makedirs(os.path.join(dest, "recompdata"), exist_ok=True)
     return dest
+
+
+class NeedsSetup(RuntimeError):
+    """An update that has to be done from the Recomps page."""
+
+
+def newer_release(app):
+    """The tag an update would install, or None. The one RecompLauncher
+    lists, not the project's newest: its setup file was written for it."""
+    tag = (app.get("linux_tag") if platform(app) == "linux" else None) or app.get("tag")
+    now = installed_tag(app)
+    if tag and now == tag:
+        return None
+    newest = _release(app).get("tag_name") or ""
+    return newest if newest and newest != now else None
+
+
+_BUILDS = re.compile(r"build|compil", re.I)
+
+
+def _setup_is_tied(app):
+    """Whether what the setup step made belongs to one release: code built
+    from the game's files, or a step that doesn't say what it makes."""
+    step = (app.get("launcher") or {}).get("prepare")
+    return bool(step) and (not step.get("done") or bool(_BUILDS.search(step.get("label") or "")))
+
+
+_SETUP_AGAIN = "this version needs its setup run again with your game files"
+
+
+def why_not_updated(app):
+    """Why an installed recomp can't be updated on its own, or None."""
+    if platform(app) != "linux":
+        return "Windows builds aren't updated automatically"
+    if _is_easy_setup(app) and _setup_is_tied(app):
+        return _SETUP_AGAIN
+    return None
+
+
+def link_renamed(files, rel):
+    """Releases often carry their version in the AppImage's name, and a
+    shortcut starts one name: the new file gets the old name as well.
+    Returns whether rel is there now."""
+    if os.path.isfile(os.path.join(files, rel)):
+        return True
+    folder = os.path.join(files, os.path.dirname(rel))
+    if not rel.lower().endswith(".appimage") or not os.path.isdir(folder):
+        return False
+    images = [n for n in os.listdir(folder) if n.lower().endswith(".appimage") and not os.path.islink(os.path.join(folder, n))]
+    if len(images) != 1:
+        return False
+    os.symlink(images[0], os.path.join(files, rel))
+    return True
+
+
+def update(app, used, step=lambda _m: None):
+    """Update an Easy Setup recomp. used: (program, launch options) of
+    every shortcut starting it, the program relative to its folder. They
+    are left alone, so a release they would no longer start right is
+    refused (NeedsSetup) and the installed one stays."""
+    reason = why_not_updated(app)
+    if reason:
+        raise NeedsSetup(reason)
+    dest = install_dir(app)
+
+    def check(files, tag):
+        new = _with_launcher_of(app, files, tag)
+        if _setup_is_tied(new):
+            raise NeedsSetup(_SETUP_AGAIN)
+        launcher = new.get("launcher") or {}
+        done = (launcher.get("prepare") or {}).get("done") or []
+        for path in [done] if isinstance(done, str) else done:
+            path = _fill(path, _values(app, dest, {}))
+            if "{" in path or not (os.path.exists(path) or os.path.exists(os.path.join(files, os.path.relpath(path, dest)))):
+                raise NeedsSetup(_SETUP_AGAIN)
+        start = launcher.get("start") or {}
+        for rel, options in used:
+            if not link_renamed(files, rel):
+                raise NeedsSetup("this version starts another way, so its shortcut has to be made again")
+            os.chmod(os.path.join(files, rel), 0o755)
+            wanted = [] if collection_games(app) else [_quote(a) for a in start.get("args") or [] if "{" not in a]
+            wanted += [f"{k}=" for k in start.get("env") or {}]
+            if any(w not in options for w in wanted):
+                raise NeedsSetup("this version starts with other options, so its shortcut has to be made again")
+
+    return install(app, step, check)
 
 
 def keep_input(app, item, path, on_progress=lambda _d, _t: None):
@@ -1517,7 +1676,7 @@ def _program(app, dest, programs, values):
         return apprun
     # An AppImage named for another version than the one released.
     if not want_exe and any(str(c).lower().endswith(".appimage") for c in programs):
-        images = [n for n in os.listdir(dest) if n.lower().endswith(".appimage")]
+        images = [n for n in os.listdir(dest) if n.lower().endswith(".appimage") and not os.path.islink(os.path.join(dest, n))]
         if len(images) == 1:
             return os.path.join(dest, images[0])
     if not want_exe and all(str(c).lower().endswith((".exe", ".cmd", ".bat")) for c in programs):
@@ -1535,6 +1694,15 @@ def _args(raw_args, values):
     return out
 
 
+def _setup_tag(dest):
+    """The release its setup ran for, or "" when that isn't known."""
+    try:
+        with open(os.path.join(dest, _SETUP_MARKER)) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
 def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None):
     """Run the recomp's own prepare step on the host, with no window,
     and wait for it. Its output lines go to on_line. Fails on a non-zero
@@ -1547,7 +1715,9 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
     if isinstance(done, str):  # one file, given on its own
         done = [done]
     done = [_fill(d, values) for d in done]
-    if done and all(os.path.exists(p) for p in done):
+    made_for = _setup_tag(dest)
+    stale = made_for and made_for != installed_tag(app) and _setup_is_tied(app)
+    if done and not stale and all(os.path.exists(p) for p in done):
         on_line("Already set up, skipping setup")
         _switch_fonts(app, dest, on_line)
         return
@@ -1615,6 +1785,8 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
     missing = [p for p in done if not os.path.exists(p)]
     if missing:
         raise RuntimeError(f"Setup step finished but did not create {', '.join(missing)}")
+    with open(os.path.join(dest, _SETUP_MARKER), "w") as f:
+        f.write(installed_tag(app) or "")
     _switch_fonts(app, dest, on_line)
 
 

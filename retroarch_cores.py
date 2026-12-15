@@ -10,10 +10,13 @@ equivalent -- confirmed live: buildbot.libretro.com/nightly/linux/x86_64/latest/
 lists real, currently-served <core>_libretro.so.zip files matching
 every core name below.
 """
+import email.utils
 import os
 import shlex
 import shutil
 import subprocess
+import tempfile
+import time
 import urllib.request
 import zipfile
 
@@ -35,6 +38,8 @@ _FLATHUB_REPO_URL = "https://flathub.org/repo/flathub.flatpakrepo"
 #   _ensure_flathub_remote(flatpak) -- adds the Flathub remote if it's missing.
 #   install_retroarch() -- flatpak installs RetroArch.
 #   install_core(console) -- downloads the real prebuilt core .so from libretro's buildbot.
+#   installed_cores() / core_name(core) / core_date(core) -- which are there, and since when.
+#   core_update(core) / update_core(core) -- a newer build's day, and installing it.
 #   _system_dir() -- RetroArch's own real BIOS/system directory.
 #   bios_installed(console) -- real on-disk check for that console's required BIOS file(s).
 #   install_bios(console, file_path) -- copies a picked BIOS file into RetroArch's system dir.
@@ -782,14 +787,60 @@ def install_core(console):
     core = _CORE_FOR_CONSOLE.get(console)
     if not core:
         raise ValueError(f"No known RetroArch core for console: {console}")
+    _download_core(core)
+
+
+def _download_core(core):
+    """Unpacked beside the installed one and then swapped in, so a failed
+    download leaves it working."""
     cores_dir = _cores_dir()
     os.makedirs(cores_dir, exist_ok=True)
-    url = f"{_BUILDBOT_BASE}/{core}_libretro.so.zip"
-    zip_path = os.path.join(cores_dir, f"{core}_libretro.so.zip")
-    urllib.request.urlretrieve(url, zip_path)
-    with zipfile.ZipFile(zip_path) as z:
-        z.extractall(cores_dir)
-    os.remove(zip_path)
+    name = f"{core}_libretro.so"
+    with tempfile.TemporaryDirectory(prefix=".selfsteam-", dir=cores_dir) as work:
+        zip_path = os.path.join(work, "core.zip")
+        with urllib.request.urlopen(f"{_BUILDBOT_BASE}/{name}.zip", timeout=120) as resp, open(zip_path, "wb") as f:
+            shutil.copyfileobj(resp, f)
+        with zipfile.ZipFile(zip_path) as z:
+            z.extract(name, work)
+        # Dated now, whatever the zip says: core_update goes by it.
+        os.utime(os.path.join(work, name))
+        os.replace(os.path.join(work, name), os.path.join(cores_dir, name))
+
+
+def installed_cores():
+    """The cores SelfSteam knows that are there, by libretro's own name."""
+    return sorted({c for c in _CORE_FOR_CONSOLE.values() if os.path.isfile(os.path.join(_cores_dir(), f"{c}_libretro.so"))})
+
+
+def core_name(core):
+    """As the RetroArch tab says it: "Game Boy - Gambatte" is Gambatte."""
+    return next((label.rpartition(" - ")[2] for label, c in _CORE_FOR_CONSOLE.items() if c == core), core)
+
+
+def core_date(core):
+    """The day a core was installed."""
+    return time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(os.path.join(_cores_dir(), f"{core}_libretro.so"))))
+
+
+_CORE_MIN_AGE = 7 * 24 * 3600
+
+
+def core_update(core):
+    """The day of the newer build of an installed core, or None. The
+    buildbot rebuilds many of them every night, so one is only replaced
+    once it is a week old."""
+    installed_at = os.path.getmtime(os.path.join(_cores_dir(), f"{core}_libretro.so"))
+    if time.time() - installed_at < _CORE_MIN_AGE:
+        return None
+    req = urllib.request.Request(f"{_BUILDBOT_BASE}/{core}_libretro.so.zip", method="HEAD")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        built = resp.headers.get("Last-Modified")
+    built = email.utils.parsedate_to_datetime(built) if built else None
+    return built.strftime("%Y-%m-%d") if built and built.timestamp() > installed_at else None
+
+
+def update_core(core):
+    _download_core(core)
 
 
 def _system_dir():

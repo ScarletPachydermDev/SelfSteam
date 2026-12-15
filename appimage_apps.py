@@ -18,14 +18,13 @@ binary-install emulators.
 Functions:
   installed(app_id) -- whether this app's AppImage is on disk and executable.
   install(app_id) -- installs via whichever mechanism this entry declares.
+  update_available(app_id) -- the newer release's version, or None.
   binary_path(app_id) -- where this app's AppImage lives once installed.
 """
-import json
 import os
 import re
-import shutil
-import urllib.error
-import urllib.request
+
+import release_files
 
 _RL_ART = "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/src-tauri/"
 
@@ -171,36 +170,24 @@ def installed(app_id):
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def _install_github(app_id, entry):
-    """Same mechanism as standalone_emulators.install_binary -- fetch
-    the latest release fresh from the entry's own release API, match
-    the one asset meant for this machine, download it, chmod +x."""
-    req = urllib.request.Request(entry["release_api"], headers={"User-Agent": "SelfSteam"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        releases = json.load(resp)
-    # /releases returns a list, /releases/latest a single release.
-    if isinstance(releases, dict):
-        releases = [releases]
-    if not releases:
-        raise RuntimeError(f"{entry['name']}: release API returned no releases")
-    # The newest stable release that actually has the AppImage: a repo
-    # can publish other releases beside the app's own (see Xodus Nexus).
-    asset_re = entry["binary_asset_re"]
-    match = None
-    for release in releases:
-        if release.get("draft") or (release.get("prerelease") and not entry.get("allow_prerelease")):
-            continue
-        match = next((a for a in release["assets"] if asset_re.match(a["name"])), None)
-        if match:
-            break
-    if not match:
-        raise RuntimeError(f"{entry['name']} {releases[0].get('tag_name', '?')}: no asset matching {asset_re.pattern!r}")
-    dest_path = binary_path(app_id)
-    os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-    dl_req = urllib.request.Request(match["browser_download_url"], headers={"User-Agent": "SelfSteam"})
-    with urllib.request.urlopen(dl_req, timeout=300) as resp, open(dest_path, "wb") as f:
-        shutil.copyfileobj(resp, f)
-    os.chmod(dest_path, 0o755)
+def _newest(app_id):
+    """(release, asset): the newest stable release that actually has the
+    AppImage, as a repo can publish others beside the app's own (see Xodus
+    Nexus)."""
+    entry = APPS[app_id]
+    releases = release_files.fetch(entry["release_api"])
+    found = release_files.pick(releases, entry["binary_asset_re"], prereleases=bool(entry.get("allow_prerelease")))
+    if not found:
+        tag = releases[0].get("tag_name", "?") if releases else "no releases"
+        raise RuntimeError(f"{tag}: no asset matching {entry['binary_asset_re'].pattern!r}")
+    return found
+
+
+def update_available(app_id):
+    """The newest release's version when it isn't the installed one, else
+    None. Raises when the release page cannot be read."""
+    release, asset = _newest(app_id)
+    return None if release_files.is_current(binary_path(app_id), release, asset) else release_files.version_of(release, asset)
 
 
 def uninstall(app_id):
@@ -212,6 +199,7 @@ def uninstall(app_id):
     if os.path.isfile(path):
         os.remove(path)
     app_dir = os.path.dirname(path)
+    release_files.forget(path)
     if os.path.isdir(app_dir) and not os.listdir(app_dir):
         os.rmdir(app_dir)
 
@@ -222,8 +210,8 @@ def install(app_id):
         raise ValueError(f"No known AppImage app: {app_id}")
     try:
         if entry["install_type"] == "github":
-            _install_github(app_id, entry)
+            release_files.install(binary_path(app_id), *_newest(app_id))
         else:
             raise NotImplementedError(f"install_type {entry['install_type']!r} not implemented")
-    except (urllib.error.URLError, OSError) as e:
+    except (RuntimeError, OSError) as e:
         raise RuntimeError(f"{entry['name']}: install failed: {e}") from e

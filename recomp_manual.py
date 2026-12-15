@@ -13,6 +13,7 @@ Functions:
   automatic(found) -- the one to use when it clearly stands out, else None.
   chosen(app) / choose(app, rel) -- the file a shortcut was made with.
   prepare(app, dest, rel, step) -- the path a shortcut starts.
+  update(app, used, step) -- installs the newer release under the same shortcuts.
   uninstall(dest) -- what removing its folder would leave behind.
 """
 import json
@@ -149,6 +150,8 @@ def candidates(app, dest):
 
     for path, level in _walk(dest):
         n = os.path.basename(path)
+        if os.path.islink(path) and n.lower().endswith(".appimage"):
+            continue  # an older release's name for this one (recomps.link_renamed)
         low = n.lower()
         stem = _key(re.sub(r"\.(appimage|sh|x86_64|x64|flatpak|elf|bin)$", "", low))
         if low.endswith(".desktop") and level == 0:
@@ -253,6 +256,48 @@ def install(app, step=lambda _m: None):
     _make_runnable(dest)
     if fresh and not candidates(app, dest):
         raise RuntimeError("No program found in its Linux download")
+    return dest
+
+
+def _version_free(rel):
+    return re.sub(r"v?\d+([._-]\d+)*", "", rel.lower())
+
+
+def update(app, used, step=lambda _m: None):
+    """Update a recomp without Easy Setup; used is as in recomps.update.
+    The file a shortcut starts can have another name in the new release:
+    it gets the old name too, when it is clear which one it is."""
+    if recomps.platform(app) != "linux":
+        raise recomps.NeedsSetup(recomps.why_not_updated(app))
+    bundle = []
+
+    def check(files, _tag):
+        for _ in range(2):
+            if candidates(app, files) or not _unpack_inner(files):
+                break
+        _make_runnable(files)
+        found = candidates(app, files)
+        names = [rel for rel, _score in found]
+        for rel, _options in used:
+            if rel == _START_SCRIPT:
+                # Runs an installed .flatpak: the new one is installed below.
+                bundle[:] = [n for n in names if n.lower().endswith(".flatpak")][:1]
+                if not bundle:
+                    raise recomps.NeedsSetup("this version comes in another form, so its shortcut has to be made again")
+                continue
+            if os.path.isfile(os.path.join(files, rel)):
+                continue
+            alike = [n for n in names if _version_free(n) == _version_free(rel)]
+            new = alike[0] if len(alike) == 1 else automatic(found)
+            if not new or os.path.lexists(os.path.join(files, rel)):
+                raise recomps.NeedsSetup("this version starts another way, so its shortcut has to be made again")
+            os.makedirs(os.path.dirname(os.path.join(files, rel)) or files, exist_ok=True)
+            os.symlink(os.path.relpath(os.path.join(files, new), os.path.dirname(os.path.join(files, rel))),
+                       os.path.join(files, rel))
+
+    dest = recomps.install(app, step, check)
+    if bundle:
+        prepare(app, dest, bundle[0], step)
     return dest
 
 

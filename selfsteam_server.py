@@ -63,6 +63,7 @@ import standalone_emulators
 import service_resolver
 import sgdb_client as sgdb
 import steam_paths
+import updater
 
 # Functions, grouped:
 #
@@ -110,6 +111,7 @@ import steam_paths
 #     render_remove_confirm/render_gallery -- top-level pages besides /new.
 #   _queue_edit_rename_cleanup -- cleans up an old shortcut entry when an edit renames it.
 #   _poster_card_html -- one shortcut's card on the gallery.
+#   render_updates/_updates_list_html -- what updater.py keeps up to date.
 #
 # Background commit:
 #   _run_commit_in_background -- the actual Steam-stop/write/restart work, run off-thread.
@@ -808,6 +810,28 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .drm-choice input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0.1rem 0 0; cursor: pointer; }
 .drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
 .drm-choice a { color: var(--accent); }
+/* Updates page, and the link to it on Home. */
+.gallery-title-row { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.updates-link { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.9rem; border-radius: 999px; font-size: 0.9rem;
+  font-weight: 600; text-decoration: none; color: var(--text); background: var(--card-bg); border: 1px solid var(--border); }
+.updates-count { min-width: 1.3rem; padding: 0.1rem 0.35rem; border-radius: 999px; background: var(--accent); color: var(--accent-text);
+  font-size: 0.75rem; text-align: center; box-sizing: border-box; }
+.updates-page { width: 100%; max-width: 800px; margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1rem; }
+.updates-page .card { flex: none; overflow: visible; }
+.updates-page button { width: auto; }
+.updates-page button:disabled { opacity: 0.45; cursor: default; }
+.updates-actions { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.updates-status { flex: 1 1 12rem; font-size: 0.85rem; color: var(--text-dim); }
+.updates-row { display: flex; align-items: center; gap: 0.8rem; padding: 0.6rem 0.8rem; border-radius: 8px; background: #f3f3f3; }
+.updates-row:nth-child(even) { background: #ececec; }
+.updates-rows { display: flex; flex-direction: column; gap: 0.35rem; }
+.updates-info { font-size: 0.8rem; color: var(--text-dim); overflow-wrap: anywhere; }
+.updates-info.new { color: var(--success-text); font-weight: 600; }
+.updates-info.bad { color: #c0392b; }
+.updates-side { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
+.updates-side button, .updates-side a.btn { width: auto; padding: 0.4rem 0.9rem; font-size: 0.8rem; border-radius: 8px; }
+.updates-hold { display: flex; align-items: center; gap: 0.35rem; font-size: 0.75rem; color: var(--text-dim); cursor: pointer; }
+.updates-back { padding: 0 !important; background: none; color: var(--accent); font-size: 0.75rem !important; font-weight: 600; }
 /* RA tab's own console picker -- a dropdown (click trigger, pick from
    an opened panel) rather than a whole-card click, but each row inside
    the panel is the same .apps-card markup as the Apps/URL-tab pickers
@@ -7004,6 +7028,154 @@ def render_pending():
     return render(body, page_title=_hostname())
 
 
+def _updates_link_html():
+    n = updater.waiting()
+    count = f'<span class="updates-count">{n}</span>' if n else ""
+    return f'<a class="updates-link" href="/updates">Updates{count}</a>'
+
+
+_UPDATE_GROUPS = ("Emulators", "RetroArch", "Recomps and decomps", "Apps", "Browser", "SelfSteam")
+
+
+def _updates_row_html(item, status):
+    key = html.escape(item["key"], quote=True)
+    icon = (f'<img class="apps-card-icon" src="{html.escape(item["icon"], quote=True)}" alt="" loading="lazy" '
+            f'onerror="this.style.visibility=\'hidden\'">' if item.get("icon") else '<span class="apps-card-icon" style="background:none"></span>')
+    version = html.escape(item.get("installed") or ("Older version" if item.get("available") else "Up to date"))
+    busy = " disabled" if status["running"] else ""
+    ours = item["key"] == updater.SELFSTEAM_KEY
+    button = ""
+    if status["running"] and status["key"] == item["key"]:
+        info = '<div class="updates-info new">Updating&hellip;</div>'
+    elif item.get("available"):
+        arrow = f'{version} &rarr; {html.escape(item["available"])}'
+        if item.get("blocked"):
+            info = f'<div class="updates-info new">{arrow}</div><div class="updates-info">Not automatic: {html.escape(item["blocked"])}</div>'
+            rid = urllib.parse.quote(item["key"].partition(":")[2])
+            button = f'<a class="btn" href="/recomps?rd_game={rid}">Open its page</a>'
+        else:
+            info = f'<div class="updates-info new">{arrow}</div>'
+            if ours:
+                info += '<div class="updates-info">Only updated by hand: SelfSteam restarts, this page comes back on its own</div>'
+            button = f'<button type="button" data-do="update" data-key="{key}"{busy}>Update</button>'
+    else:
+        day = f', updated {time.strftime("%d %b", time.localtime(item["updated"]))}' if item.get("updated") else ""
+        info = f'<div class="updates-info">{version}{day}</div>'
+    if item.get("error"):
+        info += f'<div class="updates-info bad">{html.escape(item["error"])}</div>'
+    back = ""
+    if item.get("previous") is not None:
+        to = f' to {html.escape(item["previous"])}' if item["previous"] else " to previous version"
+        back = f'<button type="button" class="updates-back" data-do="back" data-key="{key}"{busy}>Go back{to}</button>'
+    hold = "" if ours else (f'<label class="updates-hold"><input type="checkbox" autocomplete="off" data-do="hold" data-key="{key}"'
+                            f'{" checked" if item["held"] else ""}>Keep this version</label>')
+    return (f'<div class="updates-row">{icon}<div class="apps-card-text"><div class="apps-card-name">{html.escape(item["name"])}</div>'
+            f'{info}{back}</div><div class="updates-side">{button}{hold}</div></div>')
+
+
+def _updates_list_html():
+    """Everything on the page that changes while updates run."""
+    items, checked, error = updater.items()
+    status = updater.status()
+    n = sum(1 for i in items if i.get("available") and not i["held"] and not i.get("blocked") and i["key"] != updater.SELFSTEAM_KEY)
+    if status["running"]:
+        line = html.escape(status["step"]) + "&hellip;"
+    elif error:
+        line = f'<span class="updates-info bad">{html.escape(error)}</span>'
+    elif checked:
+        line = f'Checked {time.strftime("%d %b, %H:%M", time.localtime(checked))}'
+    else:
+        line = "Not checked yet"
+    busy = " disabled" if status["running"] else ""
+    none = " disabled" if status["running"] or not n else ""
+    groups = ""
+    for group in _UPDATE_GROUPS:
+        mine = sorted((i for i in items if i["group"] == group), key=lambda i: (not i.get("available"), i["name"].lower()))
+        if mine:
+            groups += (f'<div class="card"><h2>{group}</h2><div class="updates-rows">'
+                       f'{"".join(_updates_row_html(i, status) for i in mine)}</div></div>')
+    return f"""
+<div class="updates-actions">
+  <span class="updates-status">{line}</span>
+  <button type="button" class="secondary" data-do="check"{busy}>Check now</button>
+  <button type="button" data-do="all"{none}>Update all{f" ({n})" if n else ""}</button>
+</div>
+{groups}"""
+
+
+_UPDATES_JS = """<script>
+(function () {
+  var list = document.getElementById("selfsteam-updates");
+  var timer = null;
+  function show(s) {
+    if (list.dataset.html !== s.html) { list.innerHTML = s.html; list.dataset.html = s.html; }
+    clearTimeout(timer);
+    if (s.running) timer = setTimeout(poll, 1500);
+  }
+  function poll() {
+    fetch("/updates/status").then(function (r) { return r.json(); }).then(show)
+      .catch(function () { timer = setTimeout(poll, 3000); });
+  }
+  function send(what, key, on) {
+    fetch("/updates/do", {method: "POST", body: new URLSearchParams({what: what, key: key || "", on: on ? "1" : ""})})
+      .then(function (r) { return r.json(); }).then(show).catch(poll);
+  }
+  list.addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-do]");
+    if (b) { b.disabled = true; send(b.dataset.do, b.dataset.key); }
+  });
+  list.addEventListener("change", function (e) {
+    if (e.target.dataset.do === "hold") send("hold", e.target.dataset.key, e.target.checked);
+  });
+  document.getElementById("selfsteam-updates-auto").addEventListener("change", function (e) {
+    send("auto", "", e.target.checked);
+  });
+  poll();
+})();
+</script>"""
+
+
+def render_updates():
+    checked = " checked" if config.get_auto_updates() else ""
+    return render(f"""
+<div class="updates-page">
+  <div class="card">
+    <label class="drm-choice" style="margin:0">
+      <input type="checkbox" id="selfsteam-updates-auto" autocomplete="off"{checked}>
+      <span>Update automatically
+        <small>Once a day, when no game is running. Covers what SelfSteam installed and apps with a shortcut.
+        System-wide Flatpaks are left to Discover.</small></span>
+    </label>
+  </div>
+  <div id="selfsteam-updates" style="display:flex;flex-direction:column;gap:1rem">{_updates_list_html()}</div>
+</div>
+{_UPDATES_JS}""", page_title="Updates")
+
+
+def _updates_status():
+    status = updater.status()
+    return {"running": status["running"], "html": _updates_list_html()}
+
+
+def _handle_updates(params):
+    what, key, on = ((params.get(k) or [""])[0] for k in ("what", "key", "on"))
+    known = {i["key"] for i in updater.items()[0]}
+    if what == "auto":
+        config.set_auto_updates(on == "1")
+    elif what == "check":
+        updater.check_now()
+    elif what == "all":
+        updater.update_now()
+    elif key in known:
+        if what == "hold":
+            config.set_held_update(key, on == "1")
+        elif what == "update":
+            updater.update_now([key])
+        elif what == "back":
+            updater.go_back(key)
+    return _updates_status()
+
+
 def render_settings(error=None):
     has_key = sgdb.has_api_key()
     current_key = config.get_sgdb_api_key() or ""
@@ -8944,7 +9116,7 @@ def render_gallery(design="a"):
     )
     # Nothing at all to list: no title either, just the add card.
     gallery_html = f"""<div class="gallery-grid gallery-sections">
-  <h2 class="gallery-title">Non Steam shortcuts</h2>
+  <div class="gallery-title-row"><h2 class="gallery-title">Non Steam shortcuts</h2>{_updates_link_html()}</div>
   {sections_html}
 </div>""" if sections_html else ""
     return render(f"""
@@ -9552,6 +9724,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send_html(render_pending())
             return
 
+        if parsed.path == "/updates":
+            self._send_html(render_updates())
+            return
+
+        if parsed.path == "/updates/status":
+            self._send_json(_updates_status())
+            return
+
         if parsed.path == "/restarting":
             self._send_html(render_restarting())
             return
@@ -9719,6 +9899,13 @@ class Handler(BaseHTTPRequestHandler):
                 return
             config.set_helium_drm((params.get("on") or [""])[0] == "1")
             self._send_json({"ok": True})
+            return
+
+        if parsed.path == "/updates/do":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Signed out: reload the page"}, status=401)
+                return
+            self._send_json(_handle_updates(params))
             return
 
         if parsed.path == "/recomps/setting":
@@ -10009,7 +10196,8 @@ class Handler(BaseHTTPRequestHandler):
             # Here and not at the Steam restart, so a failed download
             # shows up on Create. The first one takes a while.
             _set_install_step("Checking Helium" if helium.installed() else "Downloading Helium")
-            helium.update()
+            if not (helium.installed() and updater.held("helium")):
+                helium.update()
             _set_install_step("Setting up Helium")
             helium.prepare(config.get_helium_drm())
             _set_install_step("")
@@ -10321,7 +10509,7 @@ class Handler(BaseHTTPRequestHandler):
             # click for any given emulator being slow) -- already-
             # installed check short-circuits every time after that.
             was_already_installed = standalone_emulators.installed(em_emulator)
-            if was_already_installed and standalone_emulators.binary_update_available(em_emulator):
+            if was_already_installed and not updater.held(f"emulator:{em_emulator}") and standalone_emulators.binary_update_available(em_emulator):
                 # Unpacked over the old one; its user data stays.
                 _set_install_step(f"Updating {_em_display_name(em_emulator)}")
                 standalone_emulators.install(em_emulator)
@@ -10937,7 +11125,7 @@ class Handler(BaseHTTPRequestHandler):
 # notice, and this is a real subprocess spawn (host_exec.wrap) every
 # time it fires, not just an in-memory check.
 _UPDATE_POLL_INTERVAL = 900
-_SELFSTEAM_APP_ID = "io.github.ScarletPachydermDev.SelfSteam"
+_SELFSTEAM_APP_ID = updater.SELFSTEAM_APP_ID
 
 
 def _installed_selfsteam_version():
@@ -11075,7 +11263,8 @@ def main():
     threading.Thread(target=_check_preflight_update_on_selfsteam_version_change, daemon=True).start()
     if helium.installed():
         helium.install_addon()
-        threading.Thread(target=helium.update, daemon=True).start()
+    updater.recomp_busy = lambda app_id: bool(_recomp_job(app_id).get("running"))
+    threading.Thread(target=updater.run_forever, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"SelfSteam listening on http://0.0.0.0:{PORT}/")
     server.serve_forever()

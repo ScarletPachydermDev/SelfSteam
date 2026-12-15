@@ -18,11 +18,12 @@ a site with the D-pad, whatever the controller and without a Steam Input
 layout. It is loaded on every launch, from a copy the host can see. It
 also stops SteamOS's keyboard module typing every letter twice.
 
-Helium does not update itself on Linux: update() does, at SelfSteam's
-start and whenever a shortcut is created.
+Helium does not update itself on Linux: update() does, from updater.py
+and whenever a shortcut is created.
 
 Functions:
   installed() -- whether the AppImage is there.
+  installed_version() / newer_version() -- for the Updates page.
   update() -- installs it, or replaces it when a newer release is out.
   install_addon() -- (re)copies the controller extension.
   running() -- whether a shortcut has it open.
@@ -75,6 +76,18 @@ def _installed_version():
             return f.read().strip()
     except OSError:
         return ""
+
+
+def installed_version():
+    return _installed_version()
+
+
+def newer_version():
+    """The newest release's version when it isn't the installed one, else
+    None. Raises when it cannot be looked up."""
+    with urllib.request.urlopen(urllib.request.Request(_RELEASE_API, headers=_UA), timeout=30) as resp:
+        tag = json.load(resp)["tag_name"]
+    return None if tag == _installed_version() else tag
 
 
 def update():

@@ -26,6 +26,7 @@ _OLD_CONFIG_DIRS = [
 
 
 # Functions:
+#   get_auto_updates() / set_auto_updates(on), get_held_updates() / set_held_update(key, on) -- the Updates page.
 #   _migrate_old_config() -- copies an old gridge/steam-webapp-creator config dir forward once.
 #   load() / save(**updates) -- read/merge-write the whole config.json.
 #   get_sgdb_api_key() / set_sgdb_api_key(key) / clear_sgdb_api_key() -- the SGDB key setting.
@@ -116,6 +117,25 @@ def get_helium_drm():
 
 def set_helium_drm(on):
     save(helium_drm=bool(on))
+
+
+def get_auto_updates():
+    """Whether updater.py installs updates on its own, once a day."""
+    return bool(load().get("auto_updates", True))
+
+
+def set_auto_updates(on):
+    save(auto_updates=bool(on))
+
+
+def get_held_updates():
+    """What stays at its version until the user says otherwise (updater.py's keys)."""
+    return set(load().get("held_updates") or [])
+
+
+def set_held_update(key, on):
+    held = get_held_updates()
+    save(held_updates=sorted(held | {key} if on else held - {key}))
 
 
 def get_last_seen_selfsteam_version():

@@ -40,6 +40,7 @@ import zipfile
 import gamescope_splash
 import emu_resolution
 import host_exec
+import release_files
 import steamos_session
 
 # Functions, grouped:
@@ -799,6 +800,16 @@ def _preflight_remote_commit():
     req = urllib.request.Request(url, headers={"User-Agent": "SelfSteam", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.load(resp)["sha"]
+
+
+def preflight_version():
+    return _preflight_installed_commit()
+
+
+def preflight_newer_version():
+    """The newest commit when it isn't the installed one, else None."""
+    newest = _preflight_remote_commit()
+    return newest if newest != _preflight_installed_commit() else None
 
 
 def ensure_preflight_installed():
@@ -4020,8 +4031,7 @@ def installed(name):
     # once present, is never reinstalled on a later shortcut for the
     # same emulator. Binary installs follow the same rule -- once the
     # AppImage is on disk and executable, later shortcuts for the same
-    # emulator don't re-download it (no update-check here; re-running
-    # install() manually is how you'd force a refresh).
+    # emulator don't re-download it (updater.py keeps it up to date).
     entry = EMULATORS.get(name)
     if not entry:
         return False
@@ -4062,140 +4072,88 @@ def _ensure_flathub_remote(flatpak):
 _INSTALL_ATTEMPTS = 3
 
 
-def _as_release_list(reply):
-    # A releases/latest address answers with the one release, not a list.
-    return [reply] if isinstance(reply, dict) else reply
-
-
-def install_binary(name):
-    """Resolves the latest release fresh from the emulator's own release
-    API (same idea as retroarch_cores.py pulling cores from libretro's
-    buildbot -- no fixed download URL, no update-checking logic either,
-    just always fetch whatever's current right now), matches the one
-    asset that's actually meant for this machine via the entry's own
-    "binary_asset_re", downloads it, and chmod +x's it. Raises
-    RuntimeError with the release API's own tag_name if no asset
-    matches, so a naming-scheme change upstream fails loudly instead of
-    silently downloading the wrong architecture's build."""
+def _newest_binary(name):
+    """(release, asset) of an emulator installed from its own release page,
+    read fresh. Takes the newest release with a file for this machine (a
+    repo can publish one per platform) and says so when none has one, so a
+    change in how its files are named doesn't get the wrong build."""
     entry = EMULATORS.get(name)
     if not entry or entry["install_type"] != "binary":
         raise ValueError(f"{name} is not a binary-install emulator")
+    releases = release_files.fetch(entry["release_api"])
+    found = release_files.pick(releases, entry["binary_asset_re"])
+    if not found:
+        tag = releases[0].get("tag_name", "?") if releases else "no releases"
+        raise RuntimeError(f"{name} {tag}: no asset matching {entry['binary_asset_re'].pattern!r}")
+    return found
 
-    req = urllib.request.Request(entry["release_api"], headers={"User-Agent": "SelfSteam"})
-    # Same transient-network retry as the download below -- confirmed
-    # live: a fresh TLS handshake to git.ryujinx.app timed out once,
-    # then succeeded immediately on retry, no different from the
-    # "Connection reset by peer" case the download loop already handles.
-    releases = None
-    last_meta_error = None
-    for _attempt in range(1, _INSTALL_ATTEMPTS + 1):
+
+def install_binary(name):
+    """Installs the newest release, or replaces the installed one with it
+    (see release_files: the old one works until the new one is whole)."""
+    release, asset = _newest_binary(name)
+    entry = EMULATORS[name]
+    dest_path = _binary_path(name, entry)
+    if not entry.get("archive_binary"):
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                releases = _as_release_list(json.load(resp))
-            break
-        except (urllib.error.URLError, OSError) as e:
-            last_meta_error = e
-    if releases is None:
-        raise RuntimeError(f"{name}: release API failed after {_INSTALL_ATTEMPTS} attempts: {last_meta_error}")
-    if not releases:
-        raise RuntimeError(f"{name}: release API returned no releases")
-    asset_re = entry["binary_asset_re"]
-    # A repo can publish per-platform releases (Citron Nextendo has a
-    # Windows and a Linux one), so take the newest with a matching asset.
-    release = next(
-        (r for r in releases if any(asset_re.match(a["name"]) for a in r.get("assets", ()))),
-        releases[0],
-    )
-    match = next((a for a in release["assets"] if asset_re.match(a["name"])), None)
-    if not match:
-        raise RuntimeError(f"{name} {release.get('tag_name', '?')}: no asset matching {asset_re.pattern!r}")
-
+            release_files.install(dest_path, release, asset)
+        except (OSError, RuntimeError) as e:
+            raise RuntimeError(f"{name}: {e}") from e
+        return
     dest_dir = _binary_dir(name)
     os.makedirs(dest_dir, exist_ok=True)
-    dest_path = _binary_path(name, entry)
-    dl_req = urllib.request.Request(match["browser_download_url"], headers={"User-Agent": "SelfSteam"})
-    release_id = _release_id(release, match)
-
-    # Same reasoning as flatpak install's own _INSTALL_ATTEMPTS: a large
-    # download failing partway through on a real transient network blip
-    # is common enough (confirmed live: "[Errno 104] Connection reset by
-    # peer" downloading a ~100MB AppImage from Eden's own release CDN,
-    # on an otherwise fine connection, succeeding immediately on retry)
-    # to just retry rather than surface as a one-shot failure.
-    last_error = None
-    for _attempt in range(1, _INSTALL_ATTEMPTS + 1):
-        try:
-            if entry.get("archive_binary"):
-                _download_and_unpack_tarball(dl_req, dest_dir)
-                # Ryujinx only runs portable when this folder already
-                # exists at startup; without it, it would quietly share
-                # ~/.config/Ryujinx with the Ryubing AppImage builds.
-                os.makedirs(os.path.join(os.path.dirname(dest_path), "portable"), exist_ok=True)
-            else:
-                with urllib.request.urlopen(dl_req, timeout=300) as resp, open(dest_path, "wb") as f:
-                    shutil.copyfileobj(resp, f)
-            os.chmod(dest_path, 0o755)
-            with open(_release_marker_path(name), "w") as f:
-                f.write(release_id)
-            return
-        except (urllib.error.URLError, OSError, tarfile.TarError) as e:
-            last_error = e
-    raise RuntimeError(f"{name}: download failed after {_INSTALL_ATTEMPTS} attempts: {last_error}")
+    part = os.path.join(dest_dir, ".download.part")
+    try:
+        release_files.download(asset, part)
+        _unpack_tarball(part, dest_dir)
+    except (OSError, RuntimeError, tarfile.TarError) as e:
+        raise RuntimeError(f"{name}: {e}") from e
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
+    # Ryujinx only runs portable when this folder already exists at
+    # startup; without it, it would quietly share ~/.config/Ryujinx with
+    # the Ryubing AppImage builds.
+    os.makedirs(os.path.join(os.path.dirname(dest_path), "portable"), exist_ok=True)
+    os.chmod(dest_path, 0o755)
+    release_files.note(dest_dir, release, asset)
 
 
-def _release_marker_path(name):
-    """Which release a binary install came from, written by install_binary."""
-    return os.path.join(_binary_dir(name), ".selfsteam-release")
-
-
-def _release_id(release, asset):
-    # The asset name too, not just the tag: Citron Nextendo republishes
-    # one rolling "nightly-linux" tag, and only its file name changes.
-    return f"{release.get('tag_name', '')} {asset['name']}"
+def binary_update(name):
+    """The newest release's version when it isn't the installed one, else
+    None. Raises when the release page cannot be read."""
+    release, asset = _newest_binary(name)
+    if EMULATORS[name].get("archive_binary"):
+        current = release_files.noted(_binary_dir(name), release, asset)
+    else:
+        current = release_files.is_current(_binary_path(name, EMULATORS[name]), release, asset)
+    return None if current else release_files.version_of(release, asset)
 
 
 def binary_update_available(name):
     """True when an entry marked update_on_create has a newer release than
-    the one installed. Lichii's own update prompt is off, and Nextendo's builds refuse to run once a newer one
-    is out (they send you to their download page instead), so those are
-    brought up to date at Create. A failed check counts as no update: an
-    offline Create still works with what is installed."""
+    the one installed. Lichii's own update prompt is off, and Nextendo's
+    builds refuse to run once a newer one is out (they send you to their
+    download page instead), so those are brought up to date at Create. A
+    failed check counts as no update: an offline Create still works with
+    what is installed."""
     entry = EMULATORS.get(name) or {}
     if entry.get("install_type") != "binary" or not entry.get("update_on_create"):
         return False
     try:
-        req = urllib.request.Request(entry["release_api"], headers={"User-Agent": "SelfSteam"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            releases = _as_release_list(json.load(resp))
-        asset_re = entry["binary_asset_re"]
-        for release in releases:
-            match = next((a for a in release.get("assets", ()) if asset_re.match(a["name"])), None)
-            if match:
-                break
-        else:
-            return False
-        with open(_release_marker_path(name)) as f:
-            installed_id = f.read().strip()
-    except FileNotFoundError:
-        # Installed before this marker existed: update once to learn it.
-        return True
+        return binary_update(name) is not None
     except Exception:  # noqa: BLE001
         return False
-    return installed_id != _release_id(release, match)
 
 
-def _download_and_unpack_tarball(dl_req, dest_dir):
+def _unpack_tarball(path, dest_dir):
     """Unpacks a release tarball over dest_dir. Over, not in place of:
     a portable install keeps its user data (keys, saves, account) in a
     folder inside the same tree, and a tarball never ships that folder,
     so updating the program leaves it alone. The "data" filter refuses
     absolute paths, links out of the tree and device files."""
-    with tempfile.TemporaryFile() as tmp:
-        with urllib.request.urlopen(dl_req, timeout=300) as resp:
-            shutil.copyfileobj(resp, tmp)
-        tmp.seek(0)
-        with tarfile.open(fileobj=tmp, mode="r:gz") as tar:
-            tar.extractall(dest_dir, filter="data")
+    with tarfile.open(path, mode="r:gz") as tar:
+        tar.extractall(dest_dir, filter="data")
 
 
 _INSTALL_TIMEOUT_SECONDS = 300
