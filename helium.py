@@ -44,7 +44,7 @@ import urllib.request
 import host_exec
 
 NAME = "Helium"
-HOMEPAGE = "https://github.com/imputnet/helium"
+HOMEPAGE = "https://helium.computer"
 ICON = "https://raw.githubusercontent.com/imputnet/helium/main/resources/branding/app_icon/raw.png"
 _RELEASE_API = "https://api.github.com/repos/imputnet/helium-linux/releases/latest"
 

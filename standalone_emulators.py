@@ -3930,9 +3930,9 @@ def picker_emulator_names():
 # project under a different CPU-target/channel name, so they
 # deliberately share one slug rather than needing a separate icon per
 # variant.
-# Preflight has a backend for each emulator (its own BACKENDS table,
-# checked against its repo 2026-10-02), except these.
-PREFLIGHT_EMULATORS = frozenset(EMULATORS) - {"xbased", LICHII_NAME}
+# Preflight has a backend for every emulator (its own BACKENDS table,
+# checked against its repo 2026-12-15; Lichii goes through Eden's).
+PREFLIGHT_EMULATORS = frozenset(EMULATORS)
 
 EMULATOR_ICON_SLUGS = {
     "Dolphin": "dolphin",

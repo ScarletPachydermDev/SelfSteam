@@ -899,9 +899,9 @@ body.upd-open .upd-shade { opacity: 1; pointer-events: auto; }
 .package-tag { flex: 0 0 auto; width: 4.3rem; box-sizing: border-box; text-align: center;
   padding: 0.32rem 0; font-size: 0.72rem; line-height: 1; border-radius: 5px;
   font-weight: 700; color: #fff; background: var(--package); }
-.package-tag.flathub { --package: #2563c9; }
-.package-tag.appimage { --package: #1f7a45; }
-.package-tag.tarball { --package: #a8480f; }
+.package-tag.flathub { --package: #1e90ff; }
+.package-tag.appimage { --package: #1fb85a; }
+.package-tag.tarball { --package: #ff7a00; }
 /* .apps-grid-list, not .boxed-list -- .boxed-list's own "a" rule
    (background/padding, meant for its plain <a> rows elsewhere on this
    page) is a class+type selector, higher specificity than a single
@@ -2543,7 +2543,7 @@ def _url_browser_html():
       </div>
       <div class="apps-card-extras">
         <a class="helium-note" href="https://github.com/ScarletPachydermDev/SelfSteam/tree/master/vendor/helium-gamepad" target="_blank" rel="noopener" title="See its source on GitHub">With SelfSteam's<br>controller extension</a>
-        <a class="apps-card-homepage" href="{helium.HOMEPAGE}" target="_blank" rel="noopener" title="Open its GitHub page">{_EXTERNAL_LINK_ICON_SVG}</a>
+        <a class="apps-card-homepage" href="{helium.HOMEPAGE}" target="_blank" rel="noopener" title="Open its site">{_EXTERNAL_LINK_ICON_SVG}</a>
       </div>
     </div>
     <label class="drm-choice">
@@ -7197,7 +7197,7 @@ def _update_badge(key):
     if kind == "emulator":
         path = standalone_emulators.binary_path(rest) or ""
         return "AppImage" if path.lower().endswith(".appimage") else "Download"
-    return {"flatpak": "Flatpak", "bundle": "Flatpak", "appimage": "AppImage", "helium": "AppImage",
+    return {"flatpak": "Flathub", "bundle": "Flatpak", "appimage": "AppImage", "helium": "AppImage",
             "core": "Core"}.get(kind, "")
 
 
