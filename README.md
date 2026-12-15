@@ -73,9 +73,9 @@ SelfSteam doesn't vendor code from any of these, but real behavior/patterns here
 
 ## Donate
 
-bitcoin: bc1qw5d4wyc4szjz28e6tafmpd4u9flgqqnjlwuwd8
+bitcoin: `bc1qw5d4wyc4szjz28e6tafmpd4u9flgqqnjlwuwd8`
 
-monero: 89GucTETmNEUVdbF3HYWYC8Gi3mFdUFvyEaa545E4S8ahq2MfXmGgMzS5q9Kx6k3DG943gXFbn4ECTQFf8Coe5qyEfwxAdM
+monero: `89GucTETmNEUVdbF3HYWYC8Gi3mFdUFvyEaa545E4S8ahq2MfXmGgMzS5q9Kx6k3DG943gXFbn4ECTQFf8Coe5qyEfwxAdM`
 
 ## License
 
