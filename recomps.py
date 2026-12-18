@@ -1726,6 +1726,43 @@ def noted_inputs(app):
     return {k: v for k, v in files.items() if isinstance(v, str) and os.path.exists(v)}
 
 
+_FAILED_RE = re.compile(r"\b(?:FAILED|ERROR|Error|error)\b:?\s*(.+)")
+
+
+def _logged_failure(app, values, since):
+    """A setup step that exits non-zero without an "error" line often
+    says why in its own log (Savage Wind: "[launcher] FAILED: ..."):
+    the last such line from a log the recomp lists, written since the
+    step started."""
+    logs = ((app.get("launcher") or {}).get("folders") or {}).get("logs") or []
+    found = None
+    for entry in logs:
+        folder = _fill(entry.get("path") if isinstance(entry, dict) else entry, values)
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(folder, name)
+            if not name.endswith((".log", ".txt")) or not os.path.isfile(path) or os.path.getmtime(path) < since:
+                continue
+            with open(path, errors="replace") as f:
+                for line in f:
+                    m = _FAILED_RE.search(line)
+                    if m:
+                        found = m.group(1).strip()
+    if not found:
+        return None
+    # A message's untranslated short form before "|" is dropped, and an
+    # unfilled "%s" gets the version the catalog asks for, when it names one.
+    found = found.split("|")[-1].strip()
+    if "%s" in found:
+        version = re.search(r"version (\d+(?:\.\d+)+)", (app.get("launcher") or {}).get("game", {}).get("label") or "")
+        found = found.replace("%s ExeFS", "ExeFS").replace(" %s", f" {version.group(1)}" if version else "")
+        found = found.replace("%s", "")
+    return found
+
+
 def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None):
     """Run the recomp's own prepare step on the host, with no window,
     and wait for it. Its output lines go to on_line. Fails on a non-zero
@@ -1793,6 +1830,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
                             stdin=subprocess.DEVNULL, text=True, errors="replace", cwd=dest,
                             env={**os.environ, **env})
     on_start(proc)  # so a cancel can stop it
+    started = time.time() - 2
     reported = None
     for line in proc.stdout:
         line = line.rstrip()
@@ -1805,6 +1843,7 @@ def prepare(app, dest, picked, on_line=lambda _l: None, on_start=lambda _p: None
             on_line(line)
     code = proc.wait()
     if code != 0:
+        reported = reported or _logged_failure(app, values, started)
         raise RuntimeError(f"Setup failed: {reported}" if reported else f"Setup step failed (exit code {code})")
     missing = [p for p in done if not os.path.exists(p)]
     if missing:

@@ -811,6 +811,7 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .drm-choice input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0.1rem 0 0; cursor: pointer; }
 .drm-choice small { display: block; margin-top: 0.2rem; font-size: 0.78rem; line-height: 1.4; color: var(--text-dim); }
 .drm-choice a { color: var(--accent); }
+.rd-create-error { color: #d93025; font-size: 0.9rem; line-height: 1.35; }
 /* Updates page, and the link to it on Home. */
 .freed-note { margin: 0 0 0.8rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: #fff4e0; color: #7a4b00; font-size: 0.9rem; }
 .upd-flap { position: fixed; right: 0; top: 50%; transform: translateY(-50%); z-index: 60; width: auto; padding: 0.9rem 0.45rem;
@@ -8474,6 +8475,7 @@ def _rd_left_html(state, games, reports, app, picked):
     if manual:
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
                      '<span>Launcher will ask for game file and might not be game mode or controller friendly</span></div>')
+    parts.append('<div id="rd-create-error" class="rd-create-error" hidden></div>')  # Create's failure, said in red
     parts.append(name_html)
     if app and ready:
         label = "Save Shortcut" if state.get("rd_edit_appid") else "Create Steam Shortcut"
@@ -8656,13 +8658,28 @@ function selfsteamRdCreate(button) {
   });
   button.disabled = true;
   selfsteamLockPage(true);
+  // A failure is said in red above the button, which goes back to its
+  // own label so trying again is one press.
+  var label = button.dataset.label || (button.dataset.label = button.textContent);
+  var errorLine = document.getElementById("rd-create-error");
+  if (!errorLine) {
+    errorLine = document.createElement("div");
+    errorLine.id = "rd-create-error";
+    errorLine.className = "rd-create-error";
+    button.parentNode.insertBefore(errorLine, button);
+  }
+  errorLine.textContent = ""; errorLine.hidden = true;
+  var fail = function (text) {
+    errorLine.textContent = text; errorLine.hidden = false;
+    button.textContent = label; button.disabled = false; selfsteamLockPage(false);
+  };
   var busy = function (text) {
     button.textContent = text;
     button.insertAdjacentHTML("beforeend", '<span class="spinner"></span>');
   };
   busy("Starting");
   fetch("/recomps/add", {method: "POST", body: data}).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j.ok) { button.textContent = j.error || "Could not start"; button.disabled = false; selfsteamLockPage(false); return; }
+    if (!j.ok) { fail(j.error || "Could not start"); return; }
     window.selfsteamCancelCreate = function () {
       navigator.sendBeacon("/recomps/cancel?id=" + encodeURIComponent(j.id));
     };
@@ -8670,7 +8687,7 @@ function selfsteamRdCreate(button) {
       fetch("/recomps/status?id=" + encodeURIComponent(j.id)).then(function (r) { return r.json(); }).then(function (s) {
         if (s.error) {
           window.selfsteamCancelCreate = null;
-          button.textContent = s.error; button.disabled = false; button.title = s.error; selfsteamLockPage(false); return;
+          fail(s.error); return;
         }
         if (s.start_html) {
           // Installed, but which file starts it isn't clear: picked here,
