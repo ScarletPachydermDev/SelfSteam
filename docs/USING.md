@@ -77,6 +77,9 @@ restarts Steam, since Steam only reads its shortcuts when it starts. A
 
 ## Things SelfSteam does for you
 
+- A plugged-in drive Game Mode does not mount by itself (NTFS, exFAT) gets
+  a **Mount** button in the file browser. It has to be mounted again after
+  a restart or after being unplugged before games on it can start.
 - Archives (zip, 7z, rar) are unpacked next to themselves, and the archive
   goes to the bin.
 - Switch `.nsz` games, updates and DLC are converted to `.nsp`.

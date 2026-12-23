@@ -57,6 +57,7 @@ import multipart_upload
 import nsp_metadata
 import archives
 import disc_images
+import drives
 import shutil
 import ra_overscan
 import retroarch_cores
@@ -953,6 +954,11 @@ body.upd-open .upd-shade { opacity: 1; pointer-events: auto; }
   flex: 0 0 6rem; width: 6rem; height: 1.9rem; padding: 0 1.5rem 0 0.35rem; border: 1px solid #1976d2;
   border-radius: 5px; background: #1976d2; color: #fff; font-size: 0.78rem; font-weight: 600;
   text-align: center; text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drive-mount { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.5rem; margin-top: 0.45rem; font-size: 0.8rem; }
+.drive-mount span:first-child { flex: 1 1 0; min-width: 0; }
+.drive-mount button { width: auto; margin: 0; padding: 0.35rem 0.8rem; font-size: 0.78rem; border-radius: 5px; }
+.drive-mount-error { flex: 1 1 100%; color: #d93025; }
+.drive-mount-error:empty { display: none; }
 .picker-location-button:hover { background: #1565b3; color: #fff; }
 .picker-location-cycle-icon { position: absolute; right: 0.3rem; width: 1rem; height: 1rem; }
 .folder-icon, .file-icon { flex: 0 0 auto; width: 1rem; text-align: center; margin-right: 0.45rem; }
@@ -1661,8 +1667,14 @@ function selfsteamApplySwap(htmlText, url, swapIds, onDone) {
   selfsteamSizeArtworkCells();
 }
 
+// The Apps grid comes from Flathub: a page asked for without it is not
+// held up by that (every folder click was).
+function selfsteamSwapHeaders(swapIds) {
+  return swapIds.indexOf("selfsteam-apps-tab-panel") < 0 ? {"X-SelfSteam-Without-Apps": "1"} : {};
+}
+
 function selfsteamTabFetch(url, swapIds, onDone) {
-  fetch(url)
+  fetch(url, {headers: selfsteamSwapHeaders(swapIds)})
     .then(function (r) { if (!r.ok) throw new Error("bad status"); return r.text(); })
     .then(function (htmlText) { selfsteamApplySwap(htmlText, url, swapIds, onDone); })
     .catch(function () { window.location.href = url; });
@@ -1773,12 +1785,31 @@ function selfsteamBgUpload(input, prefix, tab) {
   input.value = "";
 }
 
+// Mounts a plugged-in drive, then opens the file browser on it.
+function selfsteamMountDrive(button, device, href, nav) {
+  var note = button.parentNode.querySelector(".drive-mount-error");
+  var label = button.textContent;
+  button.disabled = true; button.textContent = "Mounting"; note.textContent = "";
+  var fail = function (text) { button.disabled = false; button.textContent = label; note.textContent = text; };
+  fetch("/drives/mount", {method: "POST", body: new URLSearchParams({device: device})})
+    .then(function (r) { return r.json(); })
+    .then(function (j) {
+      if (!j.ok) { fail(j.error); return; }
+      document.querySelectorAll(".drive-mount").forEach(function (row) {
+        if (row.dataset.device === device) row.remove();
+      });
+      var url = href.replace("__DRIVE__", encodeURIComponent(j.path));
+      if (nav) nav(url); else window.location.href = url;
+    })
+    .catch(function () { fail("Could not mount this drive"); });
+}
+
 function selfsteamUploadSend(input, swapIds, urlFn, onDone) {
   var form = input.form;
   var data = new FormData(form);
   var action = form.getAttribute("action");
   if (urlFn) action = urlFn(action);
-  fetch(action, { method: "POST", body: data })
+  fetch(action, { method: "POST", body: data, headers: selfsteamSwapHeaders(swapIds) })
     .then(function (r) { if (!r.ok) throw new Error("bad status"); return r.text().then(function (t) { return {text: t, url: r.url}; }); })
     .then(function (result) { selfsteamApplySwap(result.text, result.url, swapIds, onDone); })
     .catch(function () { form.submit(); });
@@ -2752,6 +2783,8 @@ def _picker_locations():
                     continue
                 seen.add(mountpoint)
                 label = os.path.basename(mountpoint.rstrip("/")) or mountpoint
+                if re.fullmatch(r"[0-9A-Fa-f]{16}|[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", label):
+                    label = "USB drive"  # no name of its own: mounted under its id
                 locations.append((label, mountpoint))
     except OSError:
         # The picker still works from Home when proc mount metadata is
@@ -2789,6 +2822,17 @@ def _picker_location_html(state, path_key, url_builder, current_rel_path, nav_fu
         '<path d="M4 13a8 8 0 0 0 14.7 4L21 14"></path><path d="M21 19v-5h-5"></path>'
         '</svg></a>'
     )
+
+
+def _drive_mount_html(href, nav_function=""):
+    """A line per plugged-in drive that is not mounted (Game Mode leaves
+    NTFS and exFAT ones alone), with a Mount button. href opens the
+    browser on it, "__DRIVE__" standing for its folder."""
+    return "".join(
+        f'<div class="drive-mount" data-device="{html.escape(d["path"], quote=True)}"><span>{html.escape(d["name"])} drive is not mounted</span>'
+        f'<button type="button" onclick="{html.escape(f"selfsteamMountDrive(this, {json.dumps(d['path'])}, {json.dumps(href)}, {nav_function or 'null'})", quote=True)}">'
+        f'Mount</button><span class="drive-mount-error"></span></div>'
+        for d in drives.unmounted())
 
 
 def _ra_resolve_relpath(raw):
@@ -3242,6 +3286,7 @@ def _ra_picker_section(prefix, label, state, already_installed=None):
         f'<div class="picker-location-row"><div class="breadcrumbs">{_ra_breadcrumbs_html(rel_path, state, path_key)}</div>'
         f'{_picker_location_html(state, path_key, _ra_url, rel_path, "selfsteamRaNav")}</div>'
         f'<div class="picker-list"><div class="boxed-list">{_ra_list_rows(abs_path, rel_path, state, path_key, file_key)}</div></div>'
+        f'{_drive_mount_html(_ra_url("/new", state, **{path_key: "__DRIVE__"}), "selfsteamRaFetch")}'
     )
 
     upload_display = "" if source == "upload" else "none"
@@ -4758,6 +4803,7 @@ def _em_picker_section(prefix, label, state, already_installed=None, info_toolti
         f'<div class="picker-location-row"><div class="breadcrumbs">{_em_breadcrumbs_html(rel_path, state, path_key)}</div>'
         f'{_picker_location_html(state, path_key, _em_url, rel_path, "selfsteamEmNav")}</div>'
         f'<div class="picker-list"><div class="boxed-list">{_em_list_rows(abs_path, rel_path, state, path_key, file_key)}</div></div>'
+        f'{_drive_mount_html(_em_url("/new", state, **{path_key: "__DRIVE__"}), "selfsteamEmFetch")}'
     )
 
     upload_display = "" if source == "upload" else "none"
@@ -4955,6 +5001,7 @@ def _em_extra_picker_section(state):
             f'<div class="picker-location-row"><div class="breadcrumbs">{_em_breadcrumbs_html(extra_rel_path, state, "em_extrapath")}</div>'
             f'{_picker_location_html(state, "em_extrapath", _em_url, extra_rel_path, "selfsteamEmNav")}</div>'
             f'<div class="picker-list"><div class="boxed-list">{_em_extra_list_rows(extra_abs_path, extra_rel_path, state)}</div></div>'
+            f'{_drive_mount_html(_em_url("/new", state, **{"em_extrapath": "__DRIVE__"}), "selfsteamEmFetch")}'
         )
         upload_display = "" if source == "upload" else "none"
         local_display = "none" if source == "upload" else ""
@@ -5127,6 +5174,7 @@ def _em_dlc_picker_section(state):
             f'<div class="picker-location-row"><div class="breadcrumbs">{_em_breadcrumbs_html(dlc_rel_path, state, "em_dlcpath")}</div>'
             f'{_picker_location_html(state, "em_dlcpath", _em_url, dlc_rel_path, "selfsteamEmNav")}</div>'
             f'<div class="picker-list"><div class="boxed-list">{_em_dlc_list_rows(dlc_abs_path, dlc_rel_path, state)}</div></div>'
+            f'{_drive_mount_html(_em_url("/new", state, **{"em_dlcpath": "__DRIVE__"}), "selfsteamEmFetch")}'
         )
 
         upload_display = "" if source == "upload" else "none"
@@ -8198,6 +8246,7 @@ def _rd_browser(state, app, picked, item):
     <div class="picker-location-row"><div class="breadcrumbs">{_rd_breadcrumbs(state, picked, iid, folder)}</div>
       {_rd_location_button(state, picked, iid, folder)}</div>
     <div class="picker-list"><div class="boxed-list">{_rd_list_rows(state, picked, item, folder)}</div></div>
+    {_drive_mount_html(_rd_url(state, picked, rd_pick=iid, rd_dir="__DRIVE__"))}
     </div>"""
 
 
@@ -9837,7 +9886,9 @@ class Handler(BaseHTTPRequestHandler):
             # top of the current category) -- apps_category defaults to
             # "game" either way (see flathub_browse.search_category) so
             # this is meaningful even on a bare, param-less /new.
-            if apps_state.get("apps_source") in ("appimage", "flatpak"):
+            if self.headers.get("X-SelfSteam-Without-Apps"):
+                apps_hits, apps_total_pages = [], 1  # not shown: see selfsteamSwapHeaders
+            elif apps_state.get("apps_source") in ("appimage", "flatpak"):
                 # A fixed, tiny, hand-picked list (appimage_apps.APPS) --
                 # no category/search/pagination concept applies, unlike
                 # Flathub's own real catalog below.
@@ -10196,6 +10247,16 @@ class Handler(BaseHTTPRequestHandler):
                 return
             config.set_helium_drm((params.get("on") or [""])[0] == "1")
             self._send_json({"ok": True})
+            return
+
+        if parsed.path == "/drives/mount":
+            if not self._is_authenticated():
+                self._send_json({"ok": False, "error": "Signed out: reload the page"}, status=401)
+                return
+            try:
+                self._send_json({"ok": True, "path": drives.mount((params.get("device") or [""])[0])})
+            except RuntimeError as e:
+                self._send_json({"ok": False, "error": str(e)})
             return
 
         if parsed.path == "/updates/do":
