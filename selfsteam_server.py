@@ -4247,7 +4247,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # top:0.05rem here mostly cancels that back out, just short of
     # dead-neutral -- 0.2rem (an earlier value) overshot and read as
     # sitting too low instead. Confirmed live (2026-08-25).
-    apps_appimage_tooltip_text = "Curated AppImages and .flatpak files, downloaded directly from the developer's own GitHub releases."
+    apps_appimage_tooltip_text = "Curated AppImages and .flatpak files, downloaded directly from the developer's own GitHub releases or site."
     apps_appimage_tooltip = f'<span style="position:relative;top:0.05rem">{_info_tooltip_icon_html(apps_appimage_tooltip_text)}</span>'
     apps_flatpark_tooltip = (
         '<span style="position:relative;top:0.05rem">'
@@ -7246,6 +7246,8 @@ def _update_badge(key):
     if kind == "emulator":
         path = standalone_emulators.binary_path(rest) or ""
         return "AppImage" if path.lower().endswith(".appimage") else "Download"
+    if kind == "appimage" and not appimage_apps.binary_path(rest).endswith(".AppImage"):
+        return "Download"
     return {"flatpak": "Flathub", "bundle": "Flatpak", "appimage": "AppImage", "helium": "AppImage",
             "core": "Core"}.get(kind, "")
 

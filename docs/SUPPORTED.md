@@ -68,8 +68,11 @@ Each console with the cores SelfSteam offers for it:
 ## Apps tab
 
 Any app on Flathub or [Flatpark](https://flatpark.org), plus these
-AppImages, installed from their own GitHub releases: 240-MP, Lichii,
+AppImages, installed from their own GitHub releases: 240-MP, Filepad, Lichii,
 Minigalaxy, Quiver Launcher, RecompLauncher, xbased, XJAUS, Xodus Nexus.
+[Apotris](https://akouzoukos.com/apotris) and
+[TETR.IO](https://tetr.io/about/desktop/) are listed there too, installed
+from their own sites.
 
 The AppImages source also has apps that are not on Flathub but ship a
 `.flatpak` bundle on GitHub: Archivist (an archive.org browser) and Deck
