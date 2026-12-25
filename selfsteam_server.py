@@ -10584,7 +10584,7 @@ class Handler(BaseHTTPRequestHandler):
             asset_paths = create_webapp.download_selected_assets(slug, selections)
             _queue_edit_rename_cleanup(params, "url", match_name)
             pending_queue.add(match_name, None, False, asset_paths, launch_args=launch_args)
-            self._redirect("/new#tab-url")
+            self._redirect("/")
         except Exception as e:  # noqa: BLE001 -- surfaced to the user, not swallowed
             self._send_html(render_done(match_name, ok=False, error=e))
 
@@ -10718,19 +10718,7 @@ class Handler(BaseHTTPRequestHandler):
             _queue_edit_rename_cleanup(params, "ra", match_name)
             pending_queue.add(match_name, None, False, asset_paths, launch_args=args)
             _archive_batch_succeeded()
-            # Same "stay on this tab, cleaned" redirect as the URL tab's
-            # own /add -- see its comment above. Console and the ROM
-            # picker's own folder/source carried forward (everything
-            # else dropped) -- someone queueing several games for the
-            # same console, or several ROMs sitting in the same folder,
-            # back to back shouldn't have to re-pick either every single
-            # time, unlike the ROM file/BIOS/search state itself, which
-            # really is specific to the one game just queued.
-            ra_rompath = (params.get("ra_rompath") or [""])[0]
-            ra_romsource = (params.get("ra_romsource") or [""])[0]
-            self._redirect(_ra_url("/new", {
-                "ra_console": ra_console, "ra_rompath": ra_rompath, "ra_romsource": ra_romsource,
-            }))
+            self._redirect("/")
         except Exception as e:  # noqa: BLE001 -- surfaced to the user, not swallowed
             self._send_html(render_done(match_name, ok=False, error=e))
 
@@ -11082,20 +11070,7 @@ class Handler(BaseHTTPRequestHandler):
                 steam_input_enabled=steam_input_enabled,
             )
             _archive_batch_succeeded()
-            # Emulator (and its Nextendo source, if any), plus the ROM
-            # picker's own folder/source, carried forward -- same
-            # reasoning as _add_retroarch_shortcut's own carry-forward,
-            # everything else genuinely is specific to the one game just
-            # queued.
-            em_install_source = (params.get("em_install_source") or [""])[0]
-            em_rompath = (params.get("em_rompath") or [""])[0]
-            em_romsource = (params.get("em_romsource") or [""])[0]
-            self._redirect(_em_url("/new", {
-                "em_emulator": em_emulator, "em_install_source": em_install_source,
-                "em_rompath": em_rompath, "em_romsource": em_romsource,
-                **({"em_next": "1", "em_install_source": "nextendo"}
-                   if em_emulator in standalone_emulators.NEXT_EMULATORS else {}),
-            }))
+            self._redirect("/")
         except Exception as e:  # noqa: BLE001 -- surfaced to the user, not swallowed
             self._send_html(render_done(match_name, ok=False, error=e))
 
@@ -11141,17 +11116,7 @@ class Handler(BaseHTTPRequestHandler):
                 match_name, None, False, asset_paths,
                 launch_args=launch_args, steam_input_enabled=steam_input_enabled,
             )
-            # Category/page carried forward, same reasoning as
-            # _add_standalone_emulator_shortcut's own em_install_source/
-            # em_rompath carry-forward -- lets someone install several
-            # apps from the same category/page in a row without losing
-            # their place. apps_app_id deliberately NOT carried forward
-            # -- a fresh /new#tab-apps should show the base "pick an
-            # app" state, not immediately re-trigger the artwork/Create
-            # flow for the app that was just queued.
-            apps_category = (params.get("apps_category") or [""])[0]
-            apps_page = (params.get("apps_page") or [""])[0]
-            self._redirect(_apps_url("/new", {"apps_category": apps_category, "apps_page": apps_page, "apps_source": apps_source}))
+            self._redirect("/")
         except Exception as e:  # noqa: BLE001 -- surfaced to the user, not swallowed
             self._send_html(render_done(match_name, ok=False, error=e))
 
