@@ -22,6 +22,7 @@ Functions:
   install(app_id) -- installs via whichever mechanism this entry declares.
   update_available(app_id) -- the newer release's version, or None.
   binary_path(app_id) -- where this app's AppImage lives once installed.
+  package(app_id) -- what it is downloaded as: "AppImage", ".tar.gz" or ".zip".
 """
 import os
 import re
@@ -38,6 +39,8 @@ import release_files
 _RL_ART = "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/src-tauri/"
 
 _FILEPAD_ART = "https://raw.githubusercontent.com/ryanhossain9797/filepad/main/packaging/"
+
+_INFINITY_ART = "https://raw.githubusercontent.com/InfinityMP/Launcher/main/data/brand/"
 
 _LICHII_ART = "https://raw.githubusercontent.com/zortos293/Lichii/nx2/dist/branding/"
 
@@ -179,6 +182,22 @@ APPS = {
             "icon": _FILEPAD_ART + "steam/icon.png",
         },
     },
+    "io.github.InfinityMP.Launcher": {
+        "name": "Infinity Launcher",
+        # From its README; the repo has no "description" field.
+        "summary": "Set up and play recomps with online multiplayer on the Infinity network",
+        "icon": _INFINITY_ART + "icons/launcher.png",
+        "homepage": "https://github.com/InfinityMP/Launcher",
+        "install_type": "github",
+        # releases/latest leaves out its release candidates.
+        "release_api": "https://api.github.com/repos/InfinityMP/Launcher/releases/latest",
+        # A .zip of the same file and the bare program sit beside it.
+        "binary_asset_re": re.compile(r"^infinity-launcher-x86_64\.AppImage$"),
+        "steam_artwork": {
+            "logo": _INFINITY_ART + "logo.png",
+            "icon": _INFINITY_ART + "icons/launcher.png",
+        },
+    },
     "io.tetr.tetrio_desktop": {
         "name": "TETR.IO",
         "summary": "Free-to-win online stacker: multiplayer, ranked and solo modes",
@@ -218,6 +237,12 @@ _APPIMAGE_APPS_DIR = os.path.join(
 
 def _is_archive(app_id):
     return APPS[app_id]["install_type"] == "archive"
+
+
+def package(app_id):
+    if not _is_archive(app_id):
+        return "AppImage"
+    return ".zip" if r"\.zip" in APPS[app_id]["archive_re"].pattern else ".tar.gz"
 
 
 def binary_path(app_id):

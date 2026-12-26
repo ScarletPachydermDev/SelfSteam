@@ -194,7 +194,7 @@ def launcher_url(app):
     title = app.get("title")
     if title and sum(a.get("title") == title for a in recomps.catalog()) > 1:
         return "https://recomplauncher.com/games/" + urllib.parse.quote(title)
-    return "https://recomplauncher.com/game/" + urllib.parse.quote(app["id"])
+    return recomps.page_url(app["id"])
 
 
 _found = {}

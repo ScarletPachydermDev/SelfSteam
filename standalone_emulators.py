@@ -46,7 +46,7 @@ import steamos_session
 # Functions, grouped:
 #
 # Public catalog/dispatch API (used by selfsteam_server.py):
-#   package_label(name) -- "Flathub", "AppImage" or "Tarball".
+#   package_label(name) -- "Flathub", "AppImage" or ".tar.gz".
 #   project_page(name) -- its Flathub page, or its GitHub (etc.) repository.
 #   picker_emulator_names() -- every emulator name, minus the Eden CPU-target
 #     variants this machine's own CPU can't use (see detect_eden_variant).
@@ -3802,7 +3802,7 @@ def package_label(name):
     entry = EMULATORS[name]
     if entry["install_type"] == "flathub":
         return "Flathub"
-    return "Tarball" if entry.get("archive_binary") else "AppImage"
+    return ".tar.gz" if entry.get("archive_binary") else "AppImage"
 
 
 def project_page(name):

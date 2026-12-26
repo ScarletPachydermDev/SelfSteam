@@ -800,6 +800,11 @@ button.secondary { background: var(--bg); color: var(--text); border: 1px solid 
 .apps-card-text { flex: 1; min-width: 0; }
 .apps-card-name { font-weight: 600; font-size: 0.9rem; }
 .apps-card-summary { font-size: 0.8rem; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The format label shares the summary's line: beside the name it left
+   no room for it once an app has its Remove button. */
+.apps-card-line { display: flex; align-items: center; gap: 0.4rem; min-width: 0; }
+.apps-card-line .apps-card-summary { flex: 1; min-width: 0; }
+.apps-card-line .package-tag { margin: 0.1rem 0; }
 .apps-card-install { flex: 0 0 auto; }
 /* Sits before .apps-card-install in the markup (checkmark + homepage
    link to the left of Remove). */
@@ -903,7 +908,8 @@ body.upd-open .upd-shade { opacity: 1; pointer-events: auto; }
   font-weight: 700; color: #fff; background: var(--package); }
 .package-tag.flathub { --package: #1e90ff; }
 .package-tag.appimage { --package: #1fb85a; }
-.package-tag.tarball { --package: #ff7a00; }
+.package-tag.flatpak { --package: #1e90ff; }
+.package-tag.archive { --package: #ff7a00; }
 /* .apps-grid-list, not .boxed-list -- .boxed-list's own "a" rule
    (background/padding, meant for its plain <a> rows elsewhere on this
    page) is a class+type selector, higher specificity than a single
@@ -1086,7 +1092,7 @@ input[type=file]::file-selector-button {
 /* The add cards, one per kind of shortcut, each opening /new on its own
    tab (the tab bar is hidden there: Home is where the kind is picked).
    The same card as before, coloured, all the same width, all in one row
-   down to a Steam Deck's 1280px: below about 1700px the tile and label
+   down to a Steam Deck's 1280px: below about 1840px the tile and label
    shrink to fit. Narrower than a Deck, they wrap. */
 .add-card-row-4 { display: grid; grid-template-columns: repeat(5, minmax(0, 340px)); justify-content: center; gap: 14px; padding: 0 16px; }
 .add-card-colour { background: var(--c); color: #fff; box-sizing: border-box; width: 100%; min-width: 0; }
@@ -1098,14 +1104,22 @@ input[type=file]::file-selector-button {
   background: #1f2430; color: #fff; font: 400 0.85rem/1.35 system-ui, sans-serif; text-align: left; box-shadow: 0 4px 16px rgba(0,0,0,0.3); }
 .add-card-info:hover .add-card-info-text, .add-card-info:focus .add-card-info-text, .add-card-info.open .add-card-info-text { display: block; }
 .add-card-colour .add-card-tile { background: rgba(255,255,255,0.25); color: #fff; }
-@media (max-width: 1700px) {
-  .add-card-row-4 .add-card-colour { gap: 0.8rem; padding: 10px 0.8rem 10px 10px; }
+/* Less space around the label than a card on its own, so "RetroArch"
+   fits whole beside the full-size tile. */
+.add-card-row-4 .add-card-colour { gap: 1.1rem; padding-right: 0.8rem; }
+@media (max-width: 1840px) {
+  .add-card-row-4 .add-card-colour { gap: 0.6rem; padding: 10px 0.5rem 10px 10px; }
   .add-card-row-4 .add-card-tile { width: 99px; height: 149px; }
   .add-card-row-4 .add-card-label { font-size: 1.25rem; }
 }
 @media (max-width: 1260px) { .add-card-row-4 { grid-template-columns: repeat(3, minmax(0, 300px)); } }
 @media (max-width: 760px) { .add-card-row-4 { grid-template-columns: repeat(2, minmax(0, 300px)); } }
 @media (max-width: 480px) { .add-card-row-4 { grid-template-columns: minmax(0, 300px); } }
+/* Two cards across a phone: a smaller tile leaves room for "emulator". */
+@media (min-width: 481px) and (max-width: 600px) {
+  .add-card-row-4 { padding: 0; }
+  .add-card-row-4 .add-card-tile { width: 80px; height: 120px; }
+}
 /* Title and group headings sit inside the poster grid, each spanning a
    whole row, so they line up with its first column at any width. */
 .gallery-title, .gallery-category { grid-column: 1 / -1; margin: 0; }
@@ -3979,7 +3993,7 @@ def _apps_browser(source):
 
 
 def _appimage_apps_hits():
-    """The AppImages tab: both hand-picked lists (a .flatpak bundle comes
+    """The Others tab: both hand-picked lists (a .flatpak bundle comes
     from its developer's GitHub releases too), each hit naming its own
     source. appimage_apps.APPS reshaped to look like a Flathub API hit
     (app_id/name/summary/icon/homepage) -- so _apps_card_html and every
@@ -4093,6 +4107,11 @@ def _apps_url(path, state, **overrides):
     return f"{path}?{_apps_qs(state, **overrides)}#tab-apps"
 
 
+def _package_tag_html(package):
+    """The coloured format label, the same in Apps and Emulators."""
+    return f'<span class="package-tag {"archive" if package.startswith(".") else package.lower()}">{package}</span>'
+
+
 def _apps_card_html(hit, state, category, page, installed_ids, source="flathub", shortcut_app_ids=frozenset(),
                     removable_ids=None):
     # One card's markup -- shared by _apps_tab_panel_html's own first
@@ -4106,7 +4125,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
     # to look like a Flathub hit (app_id/name/summary/icon/homepage)
     # specifically so this one renderer covers both.
     app_id = hit.get("app_id", "")
-    source = hit.get("source") or source  # the AppImages tab mixes two
+    source = hit.get("source") or source  # the Others tab mixes two
     name = hit.get("name", app_id)
     summary = hit.get("summary", "")
     icon = hit.get("icon", "")
@@ -4176,6 +4195,9 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
     # browser tooltip on hover, same zero-JS mechanism
     # _info_tooltip_icon_html's own icons use, just without one here.
     check_html = f'<span class="apps-card-shortcut-check" title="A Steam shortcut already exists for this app">{_CHECK_ICON_SVG}</span>' if has_shortcut else ""
+    # Only the Others tab mixes formats; Flathub and Flatpark are all Flatpaks.
+    package = {"flatpak": "Flatpak", "appimage": appimage_apps.package(app_id) if app_id in appimage_apps.APPS else ""}.get(source, "")
+    package_html = _package_tag_html(package) if package else ""
     homepage_link = (
         f'<a class="apps-card-homepage" href="{html.escape(homepage)}" target="_blank" rel="noopener" '
         f'title="Open its { {"flathub": "Flathub", "flatpark": "Flatpark"}.get(source, "project")} page" onclick="event.stopPropagation()">{_EXTERNAL_LINK_ICON_SVG}</a>'
@@ -4186,7 +4208,7 @@ def _apps_card_html(hit, state, category, page, installed_ids, source="flathub",
         {icon_html}
         <div class="apps-card-text">
           <div class="apps-card-name">{html.escape(name)}</div>
-          <div class="apps-card-summary">{html.escape(summary)}</div>
+          <div class="apps-card-line">{package_html}<div class="apps-card-summary">{html.escape(summary)}</div></div>
         </div>
       </a>
       <div class="apps-card-extras">{check_html}{homepage_link}</div>
@@ -4247,7 +4269,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     # top:0.05rem here mostly cancels that back out, just short of
     # dead-neutral -- 0.2rem (an earlier value) overshot and read as
     # sitting too low instead. Confirmed live (2026-08-25).
-    apps_appimage_tooltip_text = "Curated AppImages and .flatpak files, downloaded directly from the developer's own GitHub releases or site."
+    apps_appimage_tooltip_text = "Curated apps that aren't on Flathub, downloaded directly from the developer's own GitHub releases or site."
     apps_appimage_tooltip = f'<span style="position:relative;top:0.05rem">{_info_tooltip_icon_html(apps_appimage_tooltip_text)}</span>'
     apps_flatpark_tooltip = (
         '<span style="position:relative;top:0.05rem">'
@@ -4268,7 +4290,7 @@ def _apps_tab_panel_html(state, hits, total_pages):
     <div class="source-toggle" style="margin-bottom:0.6rem">
       {_apps_source_toggle_link("flathub", "Flathub")}
       {_apps_source_toggle_link("flatpark", "Flatpark", apps_flatpark_tooltip)}
-      {_apps_source_toggle_link("appimage", "AppImages", apps_appimage_tooltip)}
+      {_apps_source_toggle_link("appimage", "Others", apps_appimage_tooltip)}
     </div>"""
     # Search icon toggles #apps-search-box open/closed (selfsteamAppsToggleSearch,
     # PAGE_TAIL) -- typing live-searches (selfsteamAppsLiveSearch,
@@ -5224,8 +5246,7 @@ def _emulator_picker_html(names, current_emulator):
     def _package_tag(name):
         # Also what tells apart two packages shown under the same name
         # ("Ryubing" and "Ryubing (AppImage)" both display as "Ryubing").
-        label = standalone_emulators.package_label(name)
-        return f'<span class="package-tag {label.lower()}">{label}</span>'
+        return _package_tag_html(standalone_emulators.package_label(name))
 
     def _row(name):
         icon_url = standalone_emulators.emulator_icon_url(name)
@@ -7244,10 +7265,9 @@ _RETROARCH_ICON = f"https://dl.flathub.org/repo/appstream/x86_64/icons/128x128/{
 def _update_badge(key):
     kind, _, rest = key.partition(":")
     if kind == "emulator":
-        path = standalone_emulators.binary_path(rest) or ""
-        return "AppImage" if path.lower().endswith(".appimage") else "Download"
-    if kind == "appimage" and not appimage_apps.binary_path(rest).endswith(".AppImage"):
-        return "Download"
+        return standalone_emulators.package_label(rest) if rest in standalone_emulators.EMULATORS else ""
+    if kind == "appimage" and rest in appimage_apps.APPS:
+        return appimage_apps.package(rest)
     return {"flatpak": "Flathub", "bundle": "Flatpak", "appimage": "AppImage", "helium": "AppImage",
             "core": "Core"}.get(kind, "")
 
@@ -7331,8 +7351,16 @@ def _updates_list_html():
             return f"flatpak:{retroarch_cores.RETROARCH_APP_ID}"
         if i["key"] == "preflight":
             return updater.SELFSTEAM_KEY
+        if i["key"] == dolphin:
+            return wheel_wizard
         return None
 
+    # Wheel Wizard plays Mario Kart Retro Rewind in the real Dolphin: that
+    # is listed under it, with the game under Dolphin like any other of its.
+    wheel_wizard, dolphin = (f"flatpak:{standalone_emulators.EMULATORS[n]['app_id']}"
+                             for n in (standalone_emulators.WHEEL_WIZARD_NAME, "Dolphin"))
+    if wheel_wizard in known and dolphin in known:
+        games[dolphin] = games.pop(wheel_wizard, []) + games.get(dolphin, [])
     children = {}
     for i in items:
         if parent_of(i) in known:
@@ -8085,8 +8113,8 @@ def _rd_game_html(state, games, reports):
         # Picked: icon, name and badges.
         trigger = _rd_game_img(current) + (f'<span class="rd-picked"><span class="console-picker-name">'
                                            f'{html.escape(_rd_game_title(current))}</span>{_rd_badges(current)}</span>')
-        trigger += _picker_page_link(f"https://recomplauncher.com/game/{current['id']}",
-                                     "Open its RecompLauncher page")
+        trigger += _picker_page_link(recomps.page_url(current["id"]),
+                                     "Open its page")
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
@@ -8526,6 +8554,8 @@ def _rd_left_html(state, games, reports, app, picked):
     if manual:
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
                      '<span>Launcher will ask for game file and might not be game mode or controller friendly</span></div>')
+    if app and app.get("notice"):
+        parts.append(f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>{html.escape(app["notice"])}</div></div>')
     parts.append('<div id="rd-create-error" class="rd-create-error" hidden></div>')  # Create's failure, said in red
     parts.append(name_html)
     if app and ready:
@@ -9076,11 +9106,11 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
                       f'<summary>{html.escape(group)}</summary>{main}{adv}</details>')
     hidden = "".join(f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(str(v), quote=True)}">'
                      for k, v in ctx.items())
-    rl = html.escape(f"https://recomplauncher.com/game/{app['id']}", quote=True)
+    rl = html.escape(recomps.page_url(app["id"]), quote=True)
     top = ('<button type="button" class="secondary rd-set-defaults" data-setting="" value="" '
            'onclick="selfsteamRdSetting(this, true)">Set defaults</button>')
     bottom = (f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>More settings could be available in game, '
-              f'check the <a href="{rl}" target="_blank" rel="noopener">RecompLauncher readme</a> for this game.</div></div>')
+              f'check the <a href="{rl}" target="_blank" rel="noopener">readme</a> for this game.</div></div>')
     return (f'<div id="rd-settings" class="rd-settings">{hidden}'
             f'<div class="rd-set-top">{bottom}{top}</div>{"".join(blocks)}</div>')
 
@@ -9268,7 +9298,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                     kept[iid] = recomps.unpack_discs(app, item, kept, on_copy)
                     for k in [k for k in kept if k.startswith(f"{iid}-disc")]:
                         del kept[k]
-                    check = recomps.FOLDER_CHECKS.get(app_id)
+                    check = recomps.FOLDER_CHECKS.get(recomps.original_id(app))
                     if check:
                         _recomp_job_update(app_id, step="Checking game files")
                         problem = recomps.run_folder_check(app, dest, check, kept[iid])
@@ -9464,7 +9494,7 @@ def render_gallery(design="a"):
   <a class="add-card add-card-colour" href="/new#tab-retroarch" style="--c:{_KIND_COLOURS['retroarch']}">
     <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to run with RetroArch cores.</span></span>
     <span class="add-card-tile"><span class="add-poster-plus">+</span></span>
-    <span class="add-card-label">Add RetroArch game</span>
+    <span class="add-card-label">Add <span style="display:inline-block">Retro<wbr>Arch</span> game</span>
   </a>
   <a class="add-card add-card-colour" href="/new#tab-emulators" style="--c:{_KIND_COLOURS['emulators']}">
     <span class="add-card-info" tabindex="0" onclick="event.preventDefault();event.stopPropagation();this.classList.toggle('open')" onblur="this.classList.remove('open')">i<span class="add-card-info-text">Add ROM to run with Flathub emulators or AppImage, SelfSteam tries to make game mode and controller friendly as possible.</span></span>

@@ -68,13 +68,13 @@ Each console with the cores SelfSteam offers for it:
 ## Apps tab
 
 Any app on Flathub or [Flatpark](https://flatpark.org), plus these
-AppImages, installed from their own GitHub releases: 240-MP, Filepad, Lichii,
-Minigalaxy, Quiver Launcher, RecompLauncher, xbased, XJAUS, Xodus Nexus.
+AppImages, installed from their own GitHub releases: 240-MP, Filepad, Infinity
+Launcher, Lichii, Minigalaxy, Quiver Launcher, RecompLauncher, xbased, XJAUS, Xodus Nexus.
 [Apotris](https://akouzoukos.com/apotris) and
 [TETR.IO](https://tetr.io/about/desktop/) are listed there too, installed
 from their own sites.
 
-The AppImages source also has apps that are not on Flathub but ship a
+The Others source also has apps that are not on Flathub but ship a
 `.flatpak` bundle on GitHub: Archivist (an archive.org browser) and Deck
 Video Player. They install and run like any Flatpak.
 
@@ -89,3 +89,8 @@ Recomps and decomps listed by [RecompLauncher](https://recomplauncher.com)
 that run on Linux, natively or through Proton when only a Windows build
 exists. Ones that cannot run on Linux are greyed out as "Not Linux
 compatible".
+
+Also listed is a build RecompLauncher doesn't have, with online play on the
+Infinity network: Need for Speed Underground 2
+([Overbright](https://github.com/InfinityMP/overbright)). Signing in to
+Infinity is done once in Infinity Launcher (Apps tab, Others).
