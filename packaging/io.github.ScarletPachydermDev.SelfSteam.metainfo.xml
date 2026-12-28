@@ -26,6 +26,16 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.2" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Fixed: shortcuts couldn't be added on a device with more than one Steam account. They now go to the account signed in to Steam, and Home shows that account's library</li>
+          <li>Removing a shortcut leaves other Steam accounts' own, and keeps emulators, apps and game files they still use</li>
+          <li>Each Steam account gets its own SelfSteam shortcut. Steam restarts once to add it</li>
+          <li>Flatpak runtimes that no app needs any more are removed after a removal, freeing their space</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-28">
       <description>
         <ul>
