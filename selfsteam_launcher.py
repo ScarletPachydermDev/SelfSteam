@@ -131,44 +131,61 @@ def _game_running():
     return _host_run(["pgrep", "-f", "[S]teamLaunch AppId="], capture_output=True).returncode == 0
 
 
-def _add_shortcut_after_update():
-    """Add the SelfSteam shortcut, once, from the service: on a fresh
-    install just after launcher_main starts it, and on an existing one
-    after the update that brings this. The Steam restart that makes
-    it appear waits until no game is running: an update can land in the
-    middle of one."""
-    if config.load().get("selfsteam_shortcut_added"):
-        return
-    while _game_running():
-        time.sleep(30)
-    _add_selfsteam_shortcut()
+_ACCOUNT_LOOK_EVERY = 300
 
 
-def _add_selfsteam_shortcut():
-    """Add a "SelfSteam" shortcut to Steam that opens the pairing code
+def _accounts_with_shortcut():
+    """Steam accounts the SelfSteam shortcut was added to. One that
+    deleted it since stays in the list, so it is not added again."""
+    import create_webapp  # heavy import
+    saved = config.load()
+    if "selfsteam_shortcut_accounts" in saved:
+        return saved["selfsteam_shortcut_accounts"]
+    if not saved.get("selfsteam_shortcut_added"):
+        return []
+    # From a version that added it once, noting only that it had: the
+    # accounts that have it, or the one that deleted it.
+    found = sorted({s["user_id"] for s in create_webapp.list_gridge_shortcuts()
+                    if selfsteam_server.CODE_SCREEN_PATH in s["launch_options"]})
+    found = found or [a for a in [create_webapp.current_user_id()] if a]
+    config.save(selfsteam_shortcut_accounts=found)
+    return found
+
+
+def _keep_shortcut_added():
+    """Add the SelfSteam shortcut, once for each Steam account, from the
+    service: on a fresh install just after launcher_main starts it, and
+    later when another account signs in. The Steam restart that makes it
+    appear waits until no game is running."""
+    import create_webapp  # heavy import
+    while True:
+        try:
+            account = create_webapp.current_user_id()
+            if account and account not in _accounts_with_shortcut() and not _game_running():
+                _add_selfsteam_shortcut(account)
+        except Exception as e:  # noqa: BLE001 -- tried again later
+            print(f"SelfSteam shortcut: {e}", flush=True)
+        time.sleep(_ACCOUNT_LOOK_EVERY)
+
+
+def _add_selfsteam_shortcut(account):
+    """Add a "SelfSteam" shortcut to this Steam account that opens the pairing code
     screen, with SelfSteam's own artwork, then restart Steam so it shows
     up. Steam only reads shortcuts.vdf at start, so without the restart
     the shortcut would not appear until the next one. Warns first: the
-    restart closes Steam, which in Game Mode blanks the screen briefly.
-
-    Skipped quietly when Steam is not installed or has never been run
-    (no userdata folder to write to) -- SelfSteam still works without
-    it, from another device."""
-    import create_webapp  # heavy import; only needed on this one run
+    restart closes Steam, which in Game Mode blanks the screen briefly."""
+    import create_webapp  # heavy import
     assets = {
         os.path.splitext(f)[0]: os.path.join(_ARTWORK_DIR, f)
         for f in os.listdir(_ARTWORK_DIR)
     }
-    try:
-        create_webapp.register_steam_shortcut(
-            "SelfSteam", None, assets,
-            # The code screen itself, run directly: as the game Steam is
-            # running, Steam puts it in front and gives it the controller.
-            launch_args=["/usr/bin/python3", selfsteam_server.CODE_SCREEN_PATH],
-        )
-    except Exception:  # noqa: BLE001 -- no Steam, or a userdata it cannot write
-        return
-    config.save(selfsteam_shortcut_added=True)
+    create_webapp.register_steam_shortcut(
+        "SelfSteam", None, assets, user_id=account,
+        # The code screen itself, run directly: as the game Steam is
+        # running, Steam puts it in front and gives it the controller.
+        launch_args=["/usr/bin/python3", selfsteam_server.CODE_SCREEN_PATH],
+    )
+    config.save(selfsteam_shortcut_added=True, selfsteam_shortcut_accounts=[*_accounts_with_shortcut(), account])
     if not steam_restart.is_steam_running():
         return  # Steam reads the new shortcut when it next starts
     _notify("SelfSteam", "Added SelfSteam to your Steam library. Restarting Steam in 5 seconds so it shows up.")
@@ -228,11 +245,11 @@ def launcher_main():
         # the Steam shortcut was added belongs to that install, and left
         # as it was, no shortcut is ever added again -- seen on a Steam
         # Deck after reinstalling. The service started next adds it.
-        config.save(selfsteam_shortcut_added=False)
+        config.save(selfsteam_shortcut_added=False, selfsteam_shortcut_accounts=[])
         _install_and_start_service()
         _notify("SelfSteam", "Running in the background -- will persist through Game Mode.")
         # The SelfSteam shortcut is added by the service just started
-        # (_add_shortcut_after_update), the same way as after an update;
+        # (_keep_shortcut_added), the same way as for a later account;
         # adding it here as well would restart Steam twice.
     elif _server_outdated():
         # An update installed while the old server keeps running until
@@ -253,7 +270,7 @@ def main():
             _write_unit()
         except Exception:  # noqa: BLE001 -- never stop the server starting
             pass
-        threading.Thread(target=_add_shortcut_after_update, daemon=True).start()
+        threading.Thread(target=_keep_shortcut_added, daemon=True).start()
         selfsteam_server.main()
     else:
         launcher_main()

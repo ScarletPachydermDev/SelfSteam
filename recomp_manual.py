@@ -344,8 +344,9 @@ def prepare(app, dest, rel, step=lambda _m: None):
     # One the player already had is not SelfSteam's to uninstall later.
     ours = _record(dest).get("flatpak") == app_id or standalone_emulators.flathub_app_id_scope(app_id) is None
     standalone_emulators._ensure_flathub_remote(flatpak)
-    result = subprocess.run(host_exec.wrap([flatpak, "install", "--user", "-y", "--noninteractive", "--reinstall", path]),
-                            capture_output=True, text=True, timeout=900)
+    with host_exec.FLATPAK_LOCK:
+        result = subprocess.run(host_exec.wrap([flatpak, "install", "--user", "-y", "--noninteractive", "--reinstall", path]),
+                                capture_output=True, text=True, timeout=900)
     if result.returncode:
         raise RuntimeError(f"flatpak install failed: {(result.stderr or result.stdout).strip()[-300:]}")
     script = os.path.join(dest, _START_SCRIPT)

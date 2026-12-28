@@ -30,6 +30,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -54,6 +55,7 @@ import steamos_session
 #   flathub_app_id_installed(app_id) / install_flathub_app_id(app_id) -- same, for a bare Flathub app_id not in EMULATORS (the Apps tab).
 #   installed_flathub_app_ids() -- every installed Flatpak app id in one call (the Apps tab's own browse grid, avoids a subprocess per card).
 #   uninstall_flathub_app_id(app_id) -- flatpak uninstall for a bare app_id (the Apps tab's own Remove button).
+#   remove_unused_runtimes_in_background() -- the shared runtimes no app needs any more.
 #   grant_permissions(name) -- flatpak override for an entry's own permission gap, if any.
 #   launch_args(name, romfile, zrif=None) -- argv for launching name against romfile (zrif only used for a Vita3K .pkg -- see install_vita3k_pkg).
 #   configure_game_dir(name, game_dir) -- registers game_dir as a watched ROM folder, if supported.
@@ -4193,10 +4195,11 @@ def install_flathub_app_id(app_id, remote="flathub", remote_url=None):
             # data from the peer", "specified remote not found", etc.)
             # was getting lost behind a useless bare "returned non-zero
             # exit status 1".
-            last_result = subprocess.run(
-                host_exec.wrap([flatpak, "install", "--user", "-y", remote, app_id]),
-                capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_SECONDS,
-            )
+            with host_exec.FLATPAK_LOCK:
+                last_result = subprocess.run(
+                    host_exec.wrap([flatpak, "install", "--user", "-y", remote, app_id]),
+                    capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_SECONDS,
+                )
             last_error = None
         except subprocess.TimeoutExpired:
             last_result = None
@@ -4405,6 +4408,31 @@ def uninstall_flathub_app_id(app_id):
     )
     if result.returncode != 0:
         raise RuntimeError(f"flatpak uninstall failed: {result.stderr.strip() or result.stdout.strip()}")
+
+
+def remove_unused_runtimes_in_background():
+    """After apps are removed: the runtimes they shared (Platform, GL
+    drivers, codecs), often over 1 GB each, once no installed app needs
+    them. flatpak decides which, and keeps pinned ones. Only the user
+    installation, where SelfSteam installs."""
+    flatpak = host_exec.which("flatpak")
+    if not flatpak:
+        return
+
+    def run():
+        with host_exec.FLATPAK_LOCK:
+            try:
+                result = subprocess.run(
+                    host_exec.wrap([flatpak, "uninstall", "--user", "--unused", "-y", "--noninteractive"]),
+                    capture_output=True, text=True, timeout=600,
+                )
+            except (OSError, subprocess.TimeoutExpired) as e:
+                print(f"Removing unused runtimes failed: {e}", flush=True)
+                return
+        said = (result.stderr if result.returncode else result.stdout).strip()
+        print(f"Unused runtimes: {said or 'nothing to remove'}", flush=True)
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def install(name):

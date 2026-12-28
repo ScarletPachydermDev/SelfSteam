@@ -104,10 +104,11 @@ def install(app_id):
         os.close(fd)
         try:
             release_files.download(asset, bundle)
-            result = subprocess.run(
-                host_exec.wrap([flatpak, "install", "--user", "-y", "--noninteractive", "--reinstall", bundle]),
-                capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_SECONDS,
-            )
+            with host_exec.FLATPAK_LOCK:
+                result = subprocess.run(
+                    host_exec.wrap([flatpak, "install", "--user", "-y", "--noninteractive", "--reinstall", bundle]),
+                    capture_output=True, text=True, timeout=_INSTALL_TIMEOUT_SECONDS,
+                )
         finally:
             if os.path.exists(bundle):
                 os.remove(bundle)

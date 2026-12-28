@@ -986,22 +986,39 @@ def list_gridge_shortcuts():
                 "start_dir": _field(entry, "StartDir", "startdir") or "",
                 "launch_options": launch_options,
             })
-    results.sort(key=lambda r: r["name"].lower())
+    # The signed-in account's own first, so that a lookup by appid finds
+    # it before another account's shortcut of the same name.
+    me = current_user_id()
+    results.sort(key=lambda r: (r["user_id"] != me, r["name"].lower()))
     return results
 
 
+def current_user_id():
+    """steam_paths.current_user_id, or None before anyone signed in."""
+    try:
+        return steam_paths.current_user_id()
+    except steam_paths.SteamNotFoundError:
+        return None
+
+
+def list_my_shortcuts():
+    """The signed-in Steam account's shortcuts only: each account on a
+    device has its own library. What is installed is shared, so whether
+    a program is still in use goes by list_gridge_shortcuts instead."""
+    me = current_user_id()
+    return [s for s in list_gridge_shortcuts() if s["user_id"] == me]
+
+
 def remove_gridge_shortcut(appid):
-    """Removes a shortcut this tool created (and its stale grid assets) by
-    appid, across every Steam user profile. No-ops (not an error) if
+    """Removes a shortcut (and its grid assets) by appid from the
+    signed-in Steam account; other accounts keep theirs. No-ops (not an error) if
     already gone some other way -- deleting is inherently idempotent
     from the caller's point of view."""
     root = steam_paths.find_steam_root()
     userdata = os.path.join(root, "userdata")
     if not os.path.isdir(userdata):
         return
-    for uid in os.listdir(userdata):
-        if not uid.isdigit():
-            continue
+    for uid in filter(None, [current_user_id()]):
         vdf_path = os.path.join(userdata, uid, "config", "shortcuts.vdf")
         grid_dir = os.path.join(userdata, uid, "config", "grid")
         data = shortcuts_vdf.load(vdf_path)
@@ -1070,7 +1087,7 @@ def main():
     parser = argparse.ArgumentParser(description="Search SGDB, fetch assets, add a Steam shortcut")
     parser.add_argument("name", help="App name to search on SteamGridDB, e.g. Netflix")
     parser.add_argument("url", help="URL the webapp should open, e.g. https://netflix.com")
-    parser.add_argument("--steam-user", help="Steam user id, only needed if you have more than one")
+    parser.add_argument("--steam-user", help="Steam user id, the signed-in account's by default")
     parser.add_argument(
         "--desktop-only", action="store_true",
         help="Skip Steam integration and just register a test .desktop entry",

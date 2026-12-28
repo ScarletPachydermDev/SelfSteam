@@ -33,6 +33,16 @@
 - A game you uploaded is deleted with its shortcut: the button reads
   **Remove shortcut and game file**.
 - Removing an app's shortcut asks whether to uninstall the app too.
+- Flatpak runtimes that no app needs any more are removed as well, to free
+  their space.
+
+### Several Steam accounts
+
+Home shows the library of the account signed in to Steam, and new shortcuts go
+to it. Emulators and apps are shared: one stays installed while a shortcut in
+any account uses it. Removing a shortcut leaves the other accounts' own, and a
+game file one of them uses is kept. Each account gets its own SelfSteam
+shortcut, a few minutes after it first signs in; Steam restarts once for it.
 
 ## Updates
 

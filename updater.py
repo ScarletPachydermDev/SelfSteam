@@ -301,8 +301,9 @@ def _update_recomp(app_id):
 def _update_flatpak(app_id):
     flatpak = host_exec.which("flatpak")
     try:
-        out = subprocess.run(host_exec.wrap([flatpak, "update", "--user", "-y", "--noninteractive", app_id]),
-                             capture_output=True, text=True, timeout=_FLATPAK_TIMEOUT)
+        with host_exec.FLATPAK_LOCK:
+            out = subprocess.run(host_exec.wrap([flatpak, "update", "--user", "-y", "--noninteractive", app_id]),
+                                 capture_output=True, text=True, timeout=_FLATPAK_TIMEOUT)
     except subprocess.TimeoutExpired as e:
         raise RuntimeError("download stalled") from e
     if out.returncode:

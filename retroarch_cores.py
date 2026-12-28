@@ -751,10 +751,11 @@ def _ensure_flathub_remote(flatpak):
 def install_retroarch():
     flatpak = host_exec.which("flatpak")
     _ensure_flathub_remote(flatpak)
-    subprocess.run(
-        host_exec.wrap([flatpak, "install", "--user", "-y", "flathub", RETROARCH_APP_ID]),
-        check=True,
-    )
+    with host_exec.FLATPAK_LOCK:
+        subprocess.run(
+            host_exec.wrap([flatpak, "install", "--user", "-y", "flathub", RETROARCH_APP_ID]),
+            check=True,
+        )
 
 
 def pending_installs(console):

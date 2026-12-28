@@ -10,8 +10,13 @@ directly via `python3 selfsteam_server.py` during development).
 import os
 import shutil
 import subprocess
+import threading
 
 IN_FLATPAK = os.path.exists("/.flatpak-info")
+
+# Held while SelfSteam installs, updates or cleans up Flatpaks: a cleanup
+# in the middle of an install could take the runtime it is about to use.
+FLATPAK_LOCK = threading.RLock()
 
 # Functions:
 #   wrap(argv) -- prefixes argv with flatpak-spawn --host if sandboxed, unchanged otherwise.

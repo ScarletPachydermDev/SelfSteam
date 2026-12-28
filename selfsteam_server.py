@@ -4026,7 +4026,7 @@ def _apps_shortcut_app_ids():
     shortcut, which reads as "Dolphin itself was added" when it wasn't
     -- confirmed wrong by the user (2026-08-25) after an earlier version
     of this function counted em_emulator shortcuts too."""
-    return {s["apps_app_id"] for s in create_webapp.list_gridge_shortcuts() if s.get("apps_app_id")}
+    return {s["apps_app_id"] for s in create_webapp.list_my_shortcuts() if s.get("apps_app_id")}
 
 
 def _apps_hits_page1_with_installed(fetch_page, installed_ids, extra_pages=4):
@@ -5466,7 +5466,7 @@ def _emulators_tab_panel_html(state, chosen=None):
     # emulator's shortcut (an Edit of that same shortcut keeps its name).
     if name_default and emulator and not state.get("em_edit_appid"):
         try:
-            existing = create_webapp.list_gridge_shortcuts()
+            existing = create_webapp.list_my_shortcuts()
         except Exception:  # noqa: BLE001 -- only a naming hint
             existing = []
         if any(sc.get("name") == name_default and sc.get("em_emulator") and sc["em_emulator"] != emulator
@@ -6938,6 +6938,18 @@ def _uploaded_files_of(shortcut):
     return found
 
 
+def _same_shortcut(a, b):
+    """Two Steam accounts can each have a shortcut with the same appid."""
+    return str(a.get("appid")) == str(b.get("appid")) and a.get("user_id") == b.get("user_id")
+
+
+def _used_by_other_account(path):
+    """Whether a shortcut of another Steam account on this device runs this file."""
+    me = create_webapp.current_user_id()
+    return any(s["user_id"] != me and path in (s.get("ra_romfile"), s.get("em_romfile"))
+               for s in create_webapp.list_gridge_shortcuts())
+
+
 def _remove_recomp_files(appid):
     """A recomp shortcut's removal takes the recomp's own folder (its
     release, unpacked or extracted games and setup output) and anything
@@ -6950,8 +6962,7 @@ def _remove_recomp_files(appid):
     if not m:
         return
     rid = m.group(1)
-    if any(str(s.get("appid")) != str(appid) and f"/selfsteam/recomps/{rid}/" in (s.get("exe") or "")
-           for s in shortcuts):
+    if any(not _same_shortcut(s, me) and f"/selfsteam/recomps/{rid}/" in (s.get("exe") or "") for s in shortcuts):
         return  # another shortcut still runs it
     recomp_manual.uninstall(recomps.install_dir({"id": rid}))
     for folder in (os.path.join(_HOME_DIR, ".local", "share", "selfsteam", "recomps", rid),
@@ -7014,11 +7025,15 @@ def _runner_label(key):
 
 
 def _freed_runners(shortcuts, removing):
-    """Runners left with no shortcut once the appids in removing are gone,
-    that SelfSteam can remove (Flatpaks only from the user installation)."""
+    """Runners left with no shortcut once the appids in removing are gone
+    from the signed-in account, that SelfSteam can remove (Flatpaks only from the user installation)."""
     removing = {str(a) for a in removing}
-    used = {k for s in shortcuts if str(s.get("appid")) not in removing for k in _runner_keys(s)}
-    freed = {k for s in shortcuts if str(s.get("appid")) in removing for k in _runner_keys(s)} - used
+    me = create_webapp.current_user_id()
+
+    def goes(s):
+        return str(s.get("appid")) in removing and s.get("user_id") == me
+    used = {k for s in shortcuts if not goes(s) for k in _runner_keys(s)}
+    freed = {k for s in shortcuts if goes(s) for k in _runner_keys(s)} - used
     return sorted((k for k in freed if _runner_installed(k)), key=lambda k: (k.startswith("flatpak:org.libretro"), k))
 
 
@@ -7072,7 +7087,7 @@ def _app_of_shortcut(shortcut):
         return None
     removable = source == "appimage" or standalone_emulators.flathub_app_id_scope(app_id) == "user"
     others = sum(1 for s in create_webapp.list_gridge_shortcuts()
-                 if str(s.get("appid")) != str(shortcut.get("appid"))
+                 if not _same_shortcut(s, shortcut)
                  and _app_launched_by(s.get("launch_options"), source, app_id))
     return source, app_id, removable, others
 
@@ -7097,6 +7112,8 @@ def _run_commit_in_background(items, label):
                     except (RuntimeError, OSError) as e:  # already gone, say: the shortcut still goes
                         print(f"Uninstall failed: {e}")
                 romfile = item.get("romfile")
+                if romfile and _used_by_other_account(romfile):
+                    continue  # the game is theirs too: only this shortcut goes
                 if romfile and os.path.isfile(romfile):
                     os.remove(romfile)
                 for extra in item.get("extra_files") or []:
@@ -7142,6 +7159,8 @@ def _run_commit_in_background(items, label):
 
     try:
         maintenance.run_with_steam_stopped(apply, message=f"Applying {label}…")
+        if any(i.get("type") == "remove" for i in items):
+            standalone_emulators.remove_unused_runtimes_in_background()
         pending_queue.clear()
         with _commit_status_lock:
             _commit_status.update(running=False, done=True, ok=True, error=None)
@@ -9415,18 +9434,20 @@ def render_gallery(design="a"):
     # shortcuts exist (a user can have hundreds), not a paginated/lazy
     # subset. CSS grid + the browser's own image lazy-loading is what
     # keeps that reasonable, not limiting the query.
-    shortcuts = create_webapp.list_gridge_shortcuts()
+    everyones = create_webapp.list_gridge_shortcuts()
+    me = create_webapp.current_user_id()
+    shortcuts = [s for s in everyones if s["user_id"] == me]
     pending_removal_appids = {
         str(item["appid"]) for item in pending_queue.all_items() if item.get("type") == "remove"
     }
     # Shortcuts that are the last one on something they run on: their
     # remove button goes by the confirm page, which says what else goes.
     users = {}
-    for sc in shortcuts:
-        if str(sc.get("appid")) not in pending_removal_appids:
+    for sc in everyones:
+        if sc["user_id"] != me or str(sc.get("appid")) not in pending_removal_appids:
             for k in _runner_keys(sc):
-                users.setdefault(k, set()).add(str(sc.get("appid")))
-    sole_users = {next(iter(a)) for a in users.values() if len(a) == 1}
+                users.setdefault(k, set()).add((sc["user_id"], str(sc.get("appid"))))
+    sole_users = {next(iter(a))[1] for a in users.values() if len(a) == 1}
     # Grouped by how each shortcut was made -- the same fields
     # _poster_card_html's Edit link already branches on -- in this order.
     # Others: shortcuts SelfSteam did not make (added in Steam itself),
@@ -10393,7 +10414,8 @@ class Handler(BaseHTTPRequestHandler):
                 # Dolphin here should never queue removal of an
                 # unrelated Dolphin-launched game's own shortcut.
                 shortcut_removed = False
-                for s in create_webapp.list_gridge_shortcuts():
+                standalone_emulators.remove_unused_runtimes_in_background()
+                for s in create_webapp.list_my_shortcuts():
                     if s.get("apps_app_id") == apps_app_id:
                         pending_queue.add_removal(str(s["appid"]), s.get("name", ""), romfile=None)
                         shortcut_removed = True
