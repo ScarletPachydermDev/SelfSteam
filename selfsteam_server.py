@@ -8113,8 +8113,8 @@ def _rd_game_html(state, games, reports):
         # Picked: icon, name and badges.
         trigger = _rd_game_img(current) + (f'<span class="rd-picked"><span class="console-picker-name">'
                                            f'{html.escape(_rd_game_title(current))}</span>{_rd_badges(current)}</span>')
-        trigger += _picker_page_link(recomps.page_url(current["id"]),
-                                     "Open its page")
+        trigger += _picker_page_link(f"https://recomplauncher.com/game/{current['id']}",
+                                     "Open its RecompLauncher page")
     else:
         trigger = '<span class="console-picker-placeholder">Pick a game</span>'
     return _rd_dropdown("rd-game", trigger, "".join(rows))
@@ -8554,8 +8554,6 @@ def _rd_left_html(state, games, reports, app, picked):
     if manual:
         parts.append('<div class="hint-row"><span class="info-icon">i</span>'
                      '<span>Launcher will ask for game file and might not be game mode or controller friendly</span></div>')
-    if app and app.get("notice"):
-        parts.append(f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>{html.escape(app["notice"])}</div></div>')
     parts.append('<div id="rd-create-error" class="rd-create-error" hidden></div>')  # Create's failure, said in red
     parts.append(name_html)
     if app and ready:
@@ -9106,11 +9104,11 @@ def _rd_settings_html(app, dest, ctx, open_all=False):
                       f'<summary>{html.escape(group)}</summary>{main}{adv}</details>')
     hidden = "".join(f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(str(v), quote=True)}">'
                      for k, v in ctx.items())
-    rl = html.escape(recomps.page_url(app["id"]), quote=True)
+    rl = html.escape(f"https://recomplauncher.com/game/{app['id']}", quote=True)
     top = ('<button type="button" class="secondary rd-set-defaults" data-setting="" value="" '
            'onclick="selfsteamRdSetting(this, true)">Set defaults</button>')
     bottom = (f'<div class="rd-hint"><span class="rd-hint-i">i</span><div>More settings could be available in game, '
-              f'check the <a href="{rl}" target="_blank" rel="noopener">readme</a> for this game.</div></div>')
+              f'check the <a href="{rl}" target="_blank" rel="noopener">RecompLauncher readme</a> for this game.</div></div>')
     return (f'<div id="rd-settings" class="rd-settings">{hidden}'
             f'<div class="rd-set-top">{bottom}{top}</div>{"".join(blocks)}</div>')
 
@@ -9298,7 +9296,7 @@ def _start_recomp_job(app, picked, name, art_urls):
                     kept[iid] = recomps.unpack_discs(app, item, kept, on_copy)
                     for k in [k for k in kept if k.startswith(f"{iid}-disc")]:
                         del kept[k]
-                    check = recomps.FOLDER_CHECKS.get(recomps.original_id(app))
+                    check = recomps.FOLDER_CHECKS.get(app_id)
                     if check:
                         _recomp_job_update(app_id, step="Checking game files")
                         problem = recomps.run_folder_check(app, dest, check, kept[iid])

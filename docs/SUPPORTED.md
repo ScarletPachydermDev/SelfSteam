@@ -89,8 +89,3 @@ Recomps and decomps listed by [RecompLauncher](https://recomplauncher.com)
 that run on Linux, natively or through Proton when only a Windows build
 exists. Ones that cannot run on Linux are greyed out as "Not Linux
 compatible".
-
-Also listed is a build RecompLauncher doesn't have, with online play on the
-Infinity network: Need for Speed Underground 2
-([Overbright](https://github.com/InfinityMP/overbright)). Signing in to
-Infinity is done once in Infinity Launcher (Apps tab, Others).

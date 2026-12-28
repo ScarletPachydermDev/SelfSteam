@@ -174,54 +174,7 @@ def catalog():
         age = 0
     if age > CATALOG_MAX_AGE:
         _refresh_in_background()
-    return data["apps"] + _infinity_apps(data["apps"])
-
-
-# Builds of recomps the catalog has, with online play on the Infinity
-# network (infinitymp) added by its developers. Each is its original's
-# entry with these fields over it: same game, files and artwork.
-#   base -- the original's id in the catalog.
-#   env -- what turns Infinity on when Infinity Launcher isn't what starts it.
-#   notice -- what the Recomps page says before it is created.
-_INFINITY_APPS = {
-    "overbright-infinity": {
-        "base": "overbright",
-        "name": "Overbright (Infinity online)",
-        "repo": "InfinityMP/overbright",
-        "assets": {"linux": "overbright-*-linux-x86_64.zip"},
-        "env": {"OVERBRIGHT_INFINITY": "1"},
-        # Signing in is only in Infinity Launcher; the game reads the
-        # account it saved (docs/playing/infinity.md in its repo).
-        "notice": "Online play needs Infinity Launcher once, to sign in with Discord: it is in Apps, under Others. "
-                  "The game sends Infinity your race results, offline races included.",
-    },
-}
-# What the catalog says of the original only: its releases, and the
-# title RecompLauncher groups a game's recomps by.
-_RELEASE_KEYS = ("title", "tag", "linux_tag", "version", "released", "released_at", "size", "files", "downloads", "stars",
-                 "issues", "releases", "handheld", "players")
-
-
-def _infinity_apps(apps):
-    found = []
-    for app_id, own in _INFINITY_APPS.items():
-        base = next((a for a in apps if a.get("id") == own["base"]), None)
-        if base and _is_easy_setup(base):
-            kept = {k: v for k, v in base.items() if k not in _RELEASE_KEYS}
-            found.append({**kept, **own, "id": app_id})
-    return found
-
-
-def original_id(app):
-    """The catalog's id for the recomp an Infinity build comes from; any
-    other recomp's own id. What SelfSteam knows of a game is kept by it."""
-    return app.get("base") if app["id"] in _INFINITY_APPS else app["id"]
-
-
-def page_url(app_id):
-    """A recomp's page: RecompLauncher's, or its GitHub for one it doesn't list."""
-    own = _INFINITY_APPS.get(app_id)
-    return f"https://github.com/{own['repo']}" if own else f"https://recomplauncher.com/game/{app_id}"
+    return data["apps"]
 
 
 SCORES_URL = "https://recomplauncher.com/api/play.php?a=scores"
@@ -401,7 +354,7 @@ def _pc_disc_inputs(app, items):
         _exts, takes_file, takes_folder = input_kinds(item)
         if takes_folder and not takes_file and item.get("role", "game") == "game":
             iid = item.get("id", "game")
-            out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(original_id(app)) or []}
+            out[-1] = {**item, "disc_images": True, "needs_files": _FOLDER_FILES.get(app["id"]) or []}
             out.append({"id": f"{iid}-disc2", "role": "disc", "optional": True, "disc_for": iid, "by_selfsteam": True,
                         "label": "Disc 2 (.iso or .bin/.cue)", "title": "Disc 2",
                         "formats": [{"type": "file", "extensions": ["iso", "bin", "cue", "img"]}],
@@ -1954,7 +1907,6 @@ def shortcut_parts(app, dest, picked, game=None):
     # their prepared files only through RECOMPLAUNCHER_DATA.
     env_vars = {"RECOMPLAUNCHER": "1", "RECOMPLAUNCHER_DATA": values["data"]}
     env_vars.update({k: _fill(str(v), values) for k, v in (start.get("env") or {}).items()})
-    env_vars.update(app.get("env") or {})
     toolchain = os.path.join(os.path.expanduser("~"), ".local", "share", "selfsteam", "toolchains", "cmake-clang-v1")
     if platform(app) == "windows" and os.path.isdir(toolchain) and _uses_retcomm_toolchain(program):
         env_vars["RETCOMM_TOOLCHAIN_DIR"] = _windows_path(toolchain)
