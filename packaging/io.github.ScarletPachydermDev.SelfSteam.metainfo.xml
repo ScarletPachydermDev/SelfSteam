@@ -26,6 +26,22 @@
   </categories>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.1" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Recomps: a failed setup shows the recomp's own error, in red above Name</li>
+          <li>File browser: folders open much faster</li>
+          <li>File browser: drives that aren't mounted, such as a USB stick in Game Mode, are listed at the bottom with a Mount button</li>
+          <li>Apps: Filepad, TETR.IO, Apotris and Infinity Launcher added</li>
+          <li>Apps: AppImages is now Others, and each app there shows its format (AppImage, Flatpak, .tar.gz, .zip)</li>
+          <li>Emulators and Updates use the same coloured format labels</li>
+          <li>Updates: Dolphin is listed under Wheel Wizard, with its games</li>
+          <li>Create returns to Home in every category</li>
+          <li>Fixed: RetroArch was cut off on its Home card</li>
+          <li>Rustendo support drafted, might be supported in the future if more games are added</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-15">
       <description>
         <ul>
