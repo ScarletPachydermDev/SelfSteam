@@ -8,7 +8,8 @@ installs them. The Updates page shows the same list and can do it by hand,
 hold one at its version, or go back to the one before (AppImages).
 
 A system-wide flatpak needs an administrator and isn't listed. SelfSteam
-itself is, but is only updated by hand, as that restarts it.
+itself is, but only when asked to, as that restarts it: last, so it
+cuts no other update short.
 
 What a check found is kept in updates.json, so an update found while a
 game ran is installed later without asking every project again.
@@ -55,6 +56,7 @@ _status = {"running": False, "step": "", "key": ""}
 
 # Set by selfsteam_server: whether a recomp is being set up right now.
 recomp_busy = lambda _app_id: False  # noqa: E731
+any_recomp_busy = lambda: False  # noqa: E731
 
 
 def _load():
@@ -368,6 +370,8 @@ def _update(keys, keep_going=lambda: True):
             continue
         _set_step(f"Updating {item['name']}", key)
         try:
+            if key == SELFSTEAM_KEY and any_recomp_busy():
+                raise RuntimeError("a recomp is being set up, try again later")
             _install(key)
         except recomps.NeedsSetup as e:
             def refuse(data, key=key, item=item, why=str(e)):
@@ -442,7 +446,15 @@ def items():
 
 
 def _can_update(item):
-    return bool(item.get("available")) and not item.get("blocked") and item["key"] != SELFSTEAM_KEY
+    return bool(item.get("available")) and not item.get("blocked")
+
+
+def _all_keys():
+    """Everything "Update all" installs: Preflight and then SelfSteam
+    last, as updating SelfSteam ends this process."""
+    last = ("preflight", SELFSTEAM_KEY)
+    keys = [i["key"] for i in items()[0] if _can_update(i)]
+    return [k for k in keys if k not in last] + [k for k in last if k in keys]
 
 
 def waiting():
@@ -455,8 +467,8 @@ def check_now():
 
 
 def update_now(keys=None):
-    """keys, or everything that can be updated on its own."""
-    keys = [i["key"] for i in items()[0] if _can_update(i)] if keys is None else keys
+    """keys, or everything that can be updated without its setup."""
+    keys = _all_keys() if keys is None else keys
     return _start("Starting", lambda: _update(keys))
 
 
@@ -472,7 +484,7 @@ def _daily():
     try:
         if time.time() - (_load().get("checked") or 0) >= _CHECK_EVERY:
             _check()
-        keys = [i["key"] for i in items()[0] if _can_update(i) and not i.get("error")]
+        keys = [i["key"] for i in items()[0] if _can_update(i) and not i.get("error") and i["key"] != SELFSTEAM_KEY]
         _update(keys, keep_going=lambda: config.get_auto_updates() and not game_running())
     finally:
         _release()

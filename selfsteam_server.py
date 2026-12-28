@@ -8973,6 +8973,11 @@ class _Cancelled(Exception):
     pass
 
 
+def _any_recomp_job_running():
+    with _recomp_jobs_lock:
+        return any(job.get("running") for job in _recomp_jobs.values())
+
+
 def _recomp_job_update(app_id, **fields):
     with _recomp_jobs_lock:
         job = _recomp_jobs.setdefault(app_id, {"lines": []})
@@ -11645,6 +11650,7 @@ def main():
     threading.Thread(target=standalone_emulators.skip_gamescope_layer, daemon=True).start()
     threading.Thread(target=standalone_emulators.fix_ryujinx_audio, daemon=True).start()
     updater.recomp_busy = lambda app_id: bool(_recomp_job(app_id).get("running"))
+    updater.any_recomp_busy = _any_recomp_job_running
     threading.Thread(target=updater.run_forever, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"SelfSteam listening on http://0.0.0.0:{PORT}/")

@@ -54,6 +54,9 @@ the games each one runs. **Update all**, **Check for updates** and an
 recompiled for its update links to its setup page with your files already
 picked.
 
+**Update all** includes SelfSteam itself, last: it restarts, so the page is
+away for a few seconds. Automatic updates leave SelfSteam to you.
+
 ## Tabs
 
 - **URL**: a website or streaming service, opened fullscreen in Helium.
